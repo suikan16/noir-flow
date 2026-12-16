@@ -2,7 +2,7 @@
 
 ## Среда
 
-Windows 11 x64/MSVC, Visual Studio 18 Community/C++ tools и Rust уже установлены. Не переустанавливать без диагностики. Актуальный MSRV — `workspace.package.rust-version` в Cargo.toml, точные версии/features — manifests/Cargo.lock; не дублировать их списки в отчётах. Локальный Git и origin настроены; до первого явно запрошенного коммита HEAD отсутствует, worktree по несуществующему SHA не создавать. Коммиты/push/теги только по просьбе пользователя.
+Windows 11 x64/MSVC, Visual Studio 18 Community/C++ tools и Rust уже установлены. Не переустанавливать без диагностики. Актуальный MSRV — `workspace.package.rust-version` в Cargo.toml, точные версии/features — manifests/Cargo.lock; не дублировать их списки в отчётах. Локальный Git SHA-1 и origin настроены, первый коммит опубликован по запросу пользователя. Коммиты/push/теги только по просьбе пользователя.
 
 ```powershell
 $env:PATH = "$env:USERPROFILE\.cargo\bin;" + $env:PATH

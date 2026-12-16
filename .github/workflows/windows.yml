@@ -32,7 +32,7 @@ jobs:
       - name: Install project toolchain
         shell: pwsh
         run: |
-          $version = (Select-String Cargo.toml '^rust-version = "([^"]+)"').Matches[0].Groups[1].Value
+          $version = (Select-String -LiteralPath Cargo.toml -Pattern '^rust-version = "([^"]+)"').Matches[0].Groups[1].Value
           rustup toolchain install $version --profile minimal --component rustfmt --component clippy
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           rustup override set $version

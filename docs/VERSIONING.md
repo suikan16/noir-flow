@@ -8,4 +8,4 @@
 
 Проверки GitHub Actions стартуют после отправки main или pull request. Ручной Windows workflow дополнительно собирает EXE и SHA256SUMS в artifact; публичный Release автоматически не создаётся. Actions закреплены на полные SHA, права только contents:read; credentials checkout не сохраняются. Локально запуск сборки: `./tools/build-app.ps1`.
 
-В Git входят исходники, Cargo.lock, ресурсы и документация. Не входят target, incremental, .cargo-home, .research, dist, установленный плеер, Data, базы, отчёты, архивы, ярлыки и credentials. Секреты и профиль пользователя не нужны для CI. Первый commit/push ещё должен быть явно запрошен владельцем; до него workflow на GitHub не существует и не запускается.
+В Git входят исходники, Cargo.lock, ресурсы и документация. Не входят target, incremental, .cargo-home, .research, dist, установленный плеер, Data, базы, отчёты, архивы, ярлыки и credentials. Секреты и профиль пользователя не нужны для CI. Первый commit/push выполнен по прямому запросу владельца на публикацию v0.2.0. Любые следующие коммиты и отправки по-прежнему требуют его прямого запроса.
