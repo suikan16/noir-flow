@@ -1,0 +1,16 @@
+[package]
+name = "noir-audio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+symphonia.workspace = true
+cpal = { version = "=0.18.2", default-features = false }
+rtrb = "=0.4.1"
+rubato = "=0.16.2"
+rustfft = "6"
+
+[lints]
+workspace = true

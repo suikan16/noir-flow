@@ -1,0 +1,24 @@
+[package]
+name = "noir-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+[dependencies]
+fastrand = "=2.5.0"
+noir-domain = { path = "../noir-domain" }
+noir-yandex = { path = "../noir-yandex" }
+noir-windows = { path = "../noir-windows" }
+noir-ipc = { path = "../noir-ipc" }
+noir-audio = { path = "../noir-audio" }
+tokio.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+reqwest.workspace = true
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "registry"] }
+interprocess.workspace = true
+windows = { version = "=0.62.2", features = ["Media_Playback", "Foundation", "Storage_Streams"] }
+[lints]
+workspace = true

@@ -1,0 +1,24 @@
+[package]
+name = "noir-yandex"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+yamuse.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+noir-audio = { path = "../noir-audio" }
+noir-domain = { path = "../noir-domain" }
+md-5.workspace = true
+serde_json.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[dev-dependencies]
+wiremock = "0.6"
+http = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,58 @@
+name: Windows
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      build_app:
+        description: Build Noir Flow.exe and upload a workflow artifact
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install project toolchain
+        shell: pwsh
+        run: |
+          $version = (Select-String Cargo.toml '^rust-version = "([^"]+)"').Matches[0].Groups[1].Value
+          rustup toolchain install $version --profile minimal --component rustfmt --component clippy
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup override set $version
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Check
+        run: cargo check --workspace --locked
+      - name: Tests
+        run: cargo test --workspace --locked
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build application
+        if: github.event_name == 'workflow_dispatch' && inputs.build_app
+        shell: pwsh
+        run: ./tools/build-app.ps1
+      - name: Upload application
+        if: github.event_name == 'workflow_dispatch' && inputs.build_app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Noir-Flow-Windows-x64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7

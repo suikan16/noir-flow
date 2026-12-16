@@ -1,0 +1,23 @@
+[package]
+name = "noir-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fastrand = "=2.5.0"
+noir-core = { path = "../noir-core" }
+noir-domain = { path = "../noir-domain" }
+noir-ipc = { path = "../noir-ipc" }
+slint = { workspace = true, features = ["unstable-winit-030"] }
+
+[build-dependencies]
+slint-build.workspace = true
+
+[lints.rust]
+# Slint-generated internals allow unsafe; handwritten UI code must still reject it.
+unsafe_code = "deny"
+
+[dev-dependencies]
+png = "=0.18.1"

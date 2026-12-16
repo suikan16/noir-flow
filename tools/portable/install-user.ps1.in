@@ -1,0 +1,70 @@
+﻿# Windows PowerShell 5.1 / PowerShell 7
+[CmdletBinding()]
+param([switch]$VerifyOnly)
+$ErrorActionPreference = 'Stop'
+$build = '@BUILD@'
+$source = Join-Path $PSScriptRoot 'payload'
+$manifest = Join-Path $source 'SHA256SUMS.txt'
+if ((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash -cne '@DIGEST@') {
+    throw 'Список файлов повреждён.'
+}
+$files = @('Noir Flow.exe','noir-core.exe','Manrope-OFL.txt','THIRD_PARTY.md','DEPENDENCIES.txt','available-notices.txt','license-inventory.csv')
+$checksums = Get-Content -LiteralPath $manifest -Encoding ascii
+function Test-NoirFlowFiles([string]$Folder) {
+    if ((Get-Item -LiteralPath $Folder -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'Ожидалась обычная папка.'
+    }
+    $contents = @(Get-ChildItem -LiteralPath $Folder -Force)
+    if ($contents.Count -ne ($files.Count+1)) {throw 'Неполный комплект или посторонние файлы.'}
+    foreach ($name in $files) {
+        $path = Join-Path $Folder $name
+        if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'В комплекте обнаружена ссылка.'
+        }
+        $line = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash + '  ' + $name
+        if ($checksums -cnotcontains $line) {throw "Ошибка проверки файла $name"}
+    }
+    if ((Get-FileHash -LiteralPath (Join-Path $Folder 'SHA256SUMS.txt') -Algorithm SHA256).Hash -cne '@DIGEST@') {
+        throw 'Ошибка проверки списка файлов.'
+    }
+}
+Test-NoirFlowFiles $source
+function Install-NoirFlowUser([string]$Base, [string]$Shortcut) {
+    $folder = Join-Path $Base $build
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut($shortcut)
+    if ((Test-Path -LiteralPath $shortcut) -and !$link.TargetPath.StartsWith(($base + '\'),[StringComparison]::OrdinalIgnoreCase)) {throw 'Ярлык с таким именем уже занят.'}
+    if (!(Test-Path -LiteralPath $base)) {New-Item -ItemType Directory -Path $base | Out-Null}
+    if ((Get-Item -LiteralPath $base -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Недопустимая папка установки.'}
+    if (!(Test-Path -LiteralPath $folder)) {
+        $stage = Join-Path $base ([guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $stage | Out-Null
+        foreach ($file in ($files + 'SHA256SUMS.txt')) {
+            Copy-Item -LiteralPath (Join-Path $source $file) -Destination $stage
+        }
+        Test-NoirFlowFiles $stage
+        Rename-Item -LiteralPath $stage -NewName $build
+    }
+    Test-NoirFlowFiles $folder
+    $exe = Join-Path $folder 'Noir Flow.exe'
+    $link.TargetPath = $exe
+    $link.Arguments = '--wave'
+    $link.WorkingDirectory = $folder
+    $link.IconLocation = "$exe,0"
+    $link.Save()
+    if ($shell.CreateShortcut($shortcut).TargetPath -ne $exe) {throw 'Не удалось сохранить ярлык.'}
+}
+if ($VerifyOnly) {Write-Output "Проверка комплекта $build пройдена."; return}
+if (![Environment]::Is64BitOperatingSystem) {throw 'Нужна 64-разрядная Windows.'}
+$base = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\Noir Flow'
+$folder = Join-Path $base $build
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Noir Flow.lnk'
+if (Get-Process -Name 'noir-core','noir-ui','Noir Flow' -ErrorAction SilentlyContinue) {
+    throw 'Сначала поставьте музыку на паузу, закройте плеер и завершите noir-core.exe.'
+}
+Write-Host "Noir Flow для Windows x64, сборка $build"
+Write-Host "Папка установки $folder"
+Write-Host 'В меню «Пуск» появится ярлык Noir Flow. Прежние сборки останутся на диске.'
+if ((Read-Host 'Для установки введите ДА') -ne 'ДА') { return }
+Install-NoirFlowUser -Base $base -Shortcut $shortcut
+Write-Output 'Готово. Откройте Noir Flow через меню «Пуск».'

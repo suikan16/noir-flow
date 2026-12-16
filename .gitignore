@@ -1,0 +1,26 @@
+/target/
+/.research/
+/.cargo-home/
+/reports/
+/.superpowers/
+.env
+.env.*
+*.log
+/dist/
+/Noir Flow/
+**/Data/
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.exe
+*.pdb
+*.ilk
+*.lnk
+*.zip
+*.7z
+/credentials*
+/token.json
+/tokens.json
+/docs/history/

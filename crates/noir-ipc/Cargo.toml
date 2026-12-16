@@ -1,0 +1,15 @@
+[package]
+name = "noir-ipc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+[dependencies]
+noir-domain = { path = "../noir-domain" }
+serde.workspace = true
+serde_json.workspace = true
+interprocess.workspace = true
+tokio = { workspace = true, features = ["net", "io-util", "sync"] }
+widestring = "1"
+[lints]
+workspace = true

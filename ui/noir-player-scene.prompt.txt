@@ -1,0 +1,4 @@
+Built-in imagegen, 7 December 2026. Style reference: docs/references/noir-player-reference-2026-12-07.png, visually inspected.
+Wine-red night, small round red moon on the right, red sakura branches framing edges, dark uncluttered center and metadata area. Background illustration only: no cover, lettering, icons, controls, border or white space.
+Final request: 2172x724 canvas, actual ultra-wide scene in the central 216px band; rest black. Generated scene starts at y270. Slint displays source-clip (0,270,2172,216) with image-fit cover; the full reference PNG is never used as a background.
+Source output: exec-cd35d8c3-1df9-4fff-a8f0-318ccc350750.png, copied into this project as noir-player-scene.png. Main application scene is unchanged.
