@@ -668,7 +668,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("core_ready");
     loop {
         let mut connection = listener.accept().await?;
-        let Ok(permit) = slots.clone().try_acquire_owned() else {
+        // Wait for a slot instead of dropping an accepted request on a wave burst:
+        // closing the pipe here makes the client report a false disconnect.
+        let Ok(permit) = slots.clone().acquire_owned().await else {
             continue;
         };
         let state = state.clone();

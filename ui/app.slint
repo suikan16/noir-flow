@@ -403,6 +403,13 @@ export component AppWindow inherits Window {
     callback track-meter-toggle(bool);
     changed track-meter-active => {root.track-meter-toggle(root.track-meter-active);}
     in property <string> app-version;
+    in-out property <string> update-state: "idle";
+    in-out property <string> update-message;
+    in-out property <string> update-notes;
+    in-out property <int> update-progress;
+    callback update-check;
+    callback update-download;
+    callback update-install;
     title: "Noir Flow";
     preferred-width: 1672px; preferred-height: 941px; min-width: root.floating-player ? 1240px : 900px; min-height: root.floating-player ? 740px : 560px;
     max-width: root.floating-player ? 1240px : 100000px; max-height: root.floating-player ? 740px : 100000px;
@@ -660,6 +667,7 @@ export component AppWindow inherits Window {
     callback volume-audio(int, bool);
     in-out property <bool> collapsed;
     in-out property <string> query;
+    in-out property <int> search-focus-tick;
     in property <int> search-category;
     in property <[CatalogData]> catalog-items;
     in property <[string]> search-history;
@@ -722,6 +730,8 @@ export component AppWindow inherits Window {
         animate opacity {duration:root.reduced-motion ? 0ms : root.player-opacity < 0.5 ? 120ms : 260ms;easing:ease-in-out;}
         x: root.sidebar-width; width: max(680px,parent.width - root.sidebar-width); height: max(560px,parent.height);
         Rectangle {
+            property <int> search-focus: root.search-focus-tick;
+            changed search-focus => { search.focus(); }
             x: root.view==9 ? (parent.width - self.width)/2 : root.view==10 ? parent.width - 572px*root.width-scale : parent.width - min(650px,parent.width - 306px) - 178px; y:root.view==10 ? 40px : 20px; width:root.view==9 ? min(620px,parent.width - 56px) : root.view==10 ? 408px*root.width-scale : min(650px,parent.width - 306px); height:44px; border-radius: self.height / 2; background: #0c090c96;
             border-width: 1px; border-color: search.has-focus ? root.accent : #c451635b;
             Image { x:(root.view==10 || root.wide-wave) ? 18px*root.width-scale : 13px; y:(root.view==10 || root.wide-wave) ? 12px*root.layout-scale : 10px; width:(root.view==10 || root.wide-wave) ? max(16px,22px*root.layout-scale) : 16px; height:self.width; source: @image-url("icons/search.svg"); colorize: #baa29a; }
@@ -775,7 +785,7 @@ export component AppWindow inherits Window {
         }
         if (root.view == 1): HorizontalLayout {
             x:28px; y:184px; width:min(600px,parent.width - 56px); height:40px; spacing: 8px;
-            for label[index] in ["Всё", "Треки", "Альбомы", "Исполнители", "Плейлисты"]: Action { text:label; checkable:true; selected:root.search-category==index; accent:root.accent; clicked => {root.category-selected(index);} }
+            for label[index] in ["Всё", "Треки", "Альбомы", "Исполнители", "Плейлисты"]: Action { text:label; checkable:true; selected:root.search-category==index; accent:root.accent; clicked => {root.category-selected(index); root.search-focus-tick = root.search-focus-tick + 1;} }
         }
         if (root.view == 6): HorizontalLayout {
             x:28px; y:187px; width:min(550px,parent.width - 56px); height:36px; spacing:8px;
@@ -986,7 +996,21 @@ export component AppWindow inherits Window {
                     Text {x:108px;y:28px;width:parent.width - 132px;text:"Noir Flow";font-size:28px;font-weight:600;color:#f8e9ef;}
                     Text {x:108px;y:70px;width:parent.width - 132px;text:"Версия " + root.app-version;font-size:16px;color:#d4a9ba;}
                     Text {x:24px;y:118px;width:parent.width - 48px;text:"Ваша музыка, персональная волна и очередь в одном приложении.\nRust / Slint · Manrope · Яндекс Музыка · LRCLIB";font-size:15px;color:#d4a9ba;wrap:word-wrap;}
-                }                if(root.settings-section==1):Rectangle {height:92px;border-radius:16px;background:#1f151980;
+                }
+                if(root.settings-section==5):Rectangle {
+                    height: root.update-notes == "" ? 164px : 620px;
+                    border-radius:18px;border-width:1px;border-color:#b980923b;background:@linear-gradient(115deg,#2c101caa,#10090fd9);
+                    Text {x:24px;y:20px;text:"Обновления";font-size:23px;font-weight:600;color:#f8e9ef;}
+                    Text {x:24px;y:60px;width:parent.width - 300px;height:54px;text:root.update-state=="downloading" ? root.update-message + " " + root.update-progress + "%" : root.update-message;font-size:14px;color:#d4a9ba;wrap:word-wrap;vertical-alignment:center;overflow:elide;}
+                    if (root.update-state=="available"): Action {x:parent.width - 264px;y:64px;width:240px;height:40px;border-radius:20px;text:"Скачать обновление";accent:root.accent;selected:true;enabled:true;label:"Скачать обновление";clicked=>{root.update-download();}}
+                    if (root.update-state=="ready"): Action {x:parent.width - 264px;y:64px;width:240px;height:40px;border-radius:20px;text:"Установить и перезапустить";accent:root.accent;selected:true;label:"Установить обновление и перезапустить приложение";clicked=>{root.update-install();}}
+                    if (root.update-state=="idle" || root.update-state=="checking" || root.update-state=="uptodate" || root.update-state=="error"): Action {x:parent.width - 264px;y:64px;width:240px;height:40px;border-radius:20px;text:root.update-state=="checking" ? "Проверяем…" : "Проверить обновления";accent:root.accent;label:"Проверить обновления приложения";enabled:root.update-state!="checking";clicked=>{root.update-check();}}
+                    if (root.update-state=="downloading"): Rectangle {x:24px;y:118px;width:parent.width - 48px;height:6px;border-radius:3px;background:#3a1926;
+                        Rectangle {x:0px;y:0px;width:parent.width * (root.update-progress / 100.0);height:parent.height;border-radius:3px;background:root.accent;}
+                    }
+                    if (root.update-notes != ""): Text {x:24px;y:148px;width:parent.width - 48px;height:440px;text:root.update-notes;font-size:14px;color:#d4a9ba;wrap:word-wrap;overflow:elide;}
+                }
+                if(root.settings-section==1):Rectangle {height:92px;border-radius:16px;background:#1f151980;
                     Text {x:20px;y:18px;text:"Персонализация Моей волны";font-size:17px;color:#F5F2F3;}
                     Action {x:20px;y:46px;width:300px;text:root.feedback-opt-in ? "Учитывать прослушивания и пропуски" : "Без отправки прослушиваний";selected:root.feedback-opt-in;checkable:true;clicked=>{root.feedback-opt-in = !root.feedback-opt-in;}}
                 }

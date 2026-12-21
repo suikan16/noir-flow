@@ -23,6 +23,7 @@ mod lyrics;
 mod player_mode;
 mod state;
 mod track_meter;
+mod update;
 mod wave;
 use state::{PageBuffer, Pending, Work, format_duration, response_is_current, should_start_core};
 
@@ -933,12 +934,16 @@ fn main() -> Result<(), slint::PlatformError> {
             .select()?;
     }
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if args.first().map(String::as_str) == Some("--apply-update") {
+        std::process::exit(update::apply_update(&args[1..]));
+    }
     noir_ipc::use_embedded_pipe();
     if args.iter().any(|arg| arg == "--demo") {
         noir_ipc::use_demo_pipe();
     }
     let ui = AppWindow::new()?;
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
+    update::attach(&ui);
     player_mode::attach(&ui);
     lyrics::attach(&ui);
     account::attach(&ui);
@@ -1131,7 +1136,10 @@ fn main() -> Result<(), slint::PlatformError> {
             let _ = slint::quit_event_loop();
         });
     }
+    let update_ready = update::ready_timer(&args);
+    update::schedule_old_cleanup();
     let result = ui.run();
+    drop(update_ready);
     mailbox.stop();
     result
 }

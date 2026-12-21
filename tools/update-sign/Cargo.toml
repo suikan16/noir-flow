@@ -1,0 +1,12 @@
+[package]
+name = "noir-update-sign"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+ring = "=0.17.14"
+
+[lints]
+workspace = true

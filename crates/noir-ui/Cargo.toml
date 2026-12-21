@@ -10,6 +10,9 @@ fastrand = "=2.5.0"
 noir-core = { path = "../noir-core" }
 noir-domain = { path = "../noir-domain" }
 noir-ipc = { path = "../noir-ipc" }
+ring = "=0.17.14"
+reqwest = { workspace = true, features = ["blocking"] }
+serde_json.workspace = true
 slint = { workspace = true, features = ["unstable-winit-030"] }
 
 [build-dependencies]
