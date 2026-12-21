@@ -1,10 +1,10 @@
 import "../assets/fonts/Manrope.ttf";
-import { ListView, ScrollView, ComboBox } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 
 export struct HistoryRow {title:string,subtitle:string,date:string,time:string,id:string}
 export struct FilterChip { text: string, code: int, active: bool }
 export struct FilterGroup { title: string, items: [FilterChip] }
-export struct TrackData { provider: string, id: string, title: string, artists: string, album: string, duration: string, unavailable: bool, liked: bool, selected: bool }
+export struct TrackData { provider: string, id: string, title: string, artists: string, album: string, added: string, duration: string, unavailable: bool, liked: bool, selected: bool }
 export struct CarouselItem { track: TrackData, offset: int }
 export struct WaveCard { track: TrackData, position: int }
 export struct LyricData { text: string, position: int }
@@ -58,6 +58,46 @@ component NavItem inherits Action {
     border-color:root.selected ? #ed4455a0 : root.hovered ? #ffffff10 : transparent;
     drop-shadow-blur:root.selected ? 12px : 0px;drop-shadow-color:#f32c4a24;
 }
+component RubySelect inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index;
+    in property <bool> enabled: true;
+    in property <bool> modal-control;
+    private property <bool> active: root.enabled && root.model.length > 0 && (!InputMode.modal || root.modal-control);
+    changed active => { if (!root.active) { popup.close(); } }
+    in property <color> accent: #C5153A;
+    callback selected(string);
+    private property <int> option-index;
+    accessible-role: combobox;
+    accessible-enabled: root.active;
+    accessible-value: root.model[root.current-index];
+    height: 40px; min-width: 90px; border-radius: 20px;
+    background: #211017b8; border-width: 1px; border-color: #df9bad42;
+    Action {x:0px;y:0px;width:parent.width;height:parent.height;border-radius:20px;enabled:root.active;modal-control:root.modal-control;label:root.model[root.current-index];accent:root.accent;
+        clicked=>{root.option-index=root.current-index;popup.show();}
+    }
+    Text {x:16px;y:0px;width:parent.width - 48px;height:parent.height;text:root.model[root.current-index];color:#f3dfe7;font-size:14px;vertical-alignment:center;overflow:elide;}
+    Image {x:parent.width - 29px;y:(parent.height - 16px)/2;width:16px;height:16px;source:@image-url("icons/chevron-down.svg");colorize:#edc8d4;}
+    popup := PopupWindow {x:0px;y:root.height + 5px;width:root.width;height:min(300px,root.model.length * 40px + 12px);close-policy:close-on-click-outside;forward-focus:popup-focus;
+        popup-focus := FocusScope {
+            key-pressed(event)=>{InputMode.keyboard=true;if(event.text==Key.Escape){popup.close();return accept;}if(event.text==Key.UpArrow){root.option-index=max(0,root.option-index - 1);return accept;}if(event.text==Key.DownArrow){root.option-index=min(root.model.length - 1,root.option-index + 1);return accept;}if(event.text==Key.Return){root.current-index=root.option-index;root.selected(root.model[root.current-index]);popup.close();return accept;}return reject;}
+            Rectangle {background:#270b18;border-radius:14px;border-width:1px;border-color:#de627c70;
+                ScrollView {x:6px;y:6px;width:parent.width - 12px;height:parent.height - 12px;
+                    VerticalLayout {spacing:2px;alignment:start;for value[i] in root.model:Action {height:38px;text:value;text-size:14px;accent:root.accent;selected:i==root.option-index;checkable:true;modal-control:root.modal-control;border-radius:10px;label:value;clicked=>{root.current-index=i;root.selected(value);popup.close();}}}
+                }
+            }
+        }
+    }
+}
+component RubyToggle inherits Action {
+    in property <bool> checked;
+    in property <bool> reduced-motion;
+    callback toggled(bool);
+    width:52px;height:28px;border-radius:14px;checkable:true;selected:root.checked;
+    background:root.checked ? root.accent : #786a7255;border-color:root.checked ? #ff6b8d80 : #ffffff22;
+    Rectangle {x:root.checked ? 27px : 3px;y:3px;width:22px;height:22px;border-radius:11px;background:#fff0f5;animate x {duration:root.reduced-motion ? 0ms : 180ms;easing:ease-in-out;}}
+    clicked=>{root.toggled(!root.checked);}
+}
 component HomeTile inherits Rectangle {
     in property <float> density:1;
     in property <string> title;
@@ -82,8 +122,7 @@ component ArtworkTile inherits Rectangle {
     in property <bool> supported;
     callback artwork-needed(int,string,string) -> image;
     private property <image> artwork;
-    // shortcut: playlist image access is unconfirmed; enable after a permitted live check succeeds.
-    private property <bool> active: root.target.kind >= 1 && root.target.kind <= 3 && (root.target.kind == 1 || root.supported);
+    private property <bool> active: root.target.kind >= 1 && root.target.kind <= 4 && (root.target.kind == 1 || root.supported);
     private property <string> art-key: root.target.kind + ":" + root.target.provider + ":" + root.target.id;
     init => { root.load-artwork(); }
     changed active => { root.load-artwork(); }
@@ -110,30 +149,34 @@ component CatalogLine inherits Rectangle {
     callback artwork-needed(int, string, string) -> image;
     private property <bool> active: !InputMode.modal && root.item.available;
     callback open;
-    height: root.card ? root.card-art-size + 64px : root.item.best ? 76px : 60px;
-    border-radius: 6px;
-    background: root.item.best ? root.accent.with-alpha(touch.has-hover ? 0.16 : 0.08) : touch.has-hover ? #ffffff08 : transparent;
-    border-width: row-focus.has-focus && InputMode.keyboard ? 1px : 0px;
-    border-color: root.accent;
+    property <bool> poster: root.card && root.item.kind==4;
+    in property <length> poster-height: root.width * 0.84;
+    height: root.poster ? root.poster-height : root.card ? root.card-art-size + 64px : root.item.best ? 76px : 64px;
+    border-radius: root.card ? 18px : 8px;
+    clip:root.card;
+    background: root.card ? @linear-gradient(125deg,#391020c0,#100b10e8) : root.item.best ? root.accent.with-alpha(touch.has-hover ? 0.16 : 0.08) : touch.has-hover ? #ffffff08 : transparent;
+    border-width: root.card || (row-focus.has-focus && InputMode.keyboard) ? 1px : 0px;
+    border-color: root.card ? #c07c8c42 : root.accent;
     accessible-role: list-item;
     accessible-label: root.item.label + ", " + root.item.title + (root.item.subtitle == "" ? "" : ", " + root.item.subtitle) + (root.item.available ? "" : ", недоступно");
     accessible-enabled: root.active;
     accessible-action-default => { if (root.active) { root.open(); } }
     forward-focus: row-focus;
     ArtworkTile {
-        x: root.card ? (parent.width - root.card-art-size) / 2 : 12px; y: root.card ? 8px : (parent.height - 40px) / 2; width: root.card ? root.card-art-size : 40px; height: self.width; border-radius: root.item.kind == 3 ? self.width / 2 : 5px;
+        x: root.poster ? 1px : root.card ? (parent.width - root.card-art-size) / 2 : 12px; y: root.poster ? 1px : root.card ? 8px : (parent.height - 44px) / 2; width: root.poster ? parent.width - 2px : root.card ? root.card-art-size : 44px; height: root.poster ? parent.height - 2px : self.width; border-radius: root.poster ? 17px : root.item.kind == 3 ? self.width / 2 : 5px;
         target: {kind:root.item.kind,provider:root.item.provider,id:root.item.id}; accent:root.accent; supported:root.artwork-supported; artwork-revision:root.artwork-revision;
         artwork-needed(kind,provider,id) => { return root.artwork-needed(kind,provider,id); }
     }
+    if(root.poster):Rectangle {x:1px;y:parent.height - 110px;width:parent.width - 2px;height:109px;border-bottom-left-radius:18px;border-bottom-right-radius:18px;background:@linear-gradient(180deg,transparent,#160711ed 60%);}
     VerticalLayout {
-        x: root.card ? 12px : 68px; y: root.card ? root.card-art-size + 16px : (parent.height - 42px) / 2; width: root.card ? parent.width - 24px : parent.width - (parent.width >= 500px ? 204px : 84px); height: 42px; spacing: 2px;
-        Text { text: root.item.title; color: root.item.available ? #ece2dc : #9a8b87; font-size: root.item.best ? 18px : 14px; font-weight: 500; overflow: elide; }
-        Text { text: root.item.subtitle == "" ? root.item.label : root.item.subtitle; color: #ad9c92; font-size: 11px; overflow: elide; }
+        x: root.poster ? 20px : root.card ? 12px : 72px; y: root.poster ? parent.height - 74px : root.card ? root.card-art-size + 16px : (parent.height - 44px) / 2; width: root.card ? parent.width - 24px : parent.width - (parent.width >= 500px ? 204px : 84px); height: root.poster ? 58px : 44px; spacing: 3px;
+        Text { text: root.item.title; color: root.item.available ? #ece2dc : #9a8b87; font-size: root.poster ? 20px : root.item.best ? 18px : 16px; font-weight: 500; overflow: elide; }
+        Text { text: root.item.subtitle == "" ? root.item.label : root.item.subtitle; color: #ad9c92; font-size: root.poster ? 14px : 13px; overflow: elide; }
     }
     if (!root.card && root.width >= 500px): Text { x: parent.width - 128px; width: root.pin-supported ? 76px : 108px; height: parent.height; text: root.item.label; color: #9c8983; font-size: 10px; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
     row-focus := FocusScope { enabled: root.active; key-pressed(event) => { InputMode.keyboard = true; if (!event.modifiers.alt && !event.modifiers.control && (event.text == Key.Return || event.text == Key.Space)) { root.open(); return accept; } return reject; } }
     touch := TouchArea { enabled: root.active; mouse-cursor: pointer; clicked => { InputMode.keyboard = false; row-focus.focus(); root.open(); } }
-    if (root.pin-supported): Action { x: parent.width - 36px; y: root.card ? 4px : (parent.height - 32px) / 2; width: 32px; height: 32px; icon: @image-url("icons/pin.svg"); selected: root.item.pinned; checkable: true; label: root.item.pinned ? "Открепить локально" : "Закрепить локально"; accent: root.accent; enabled: !root.pin-busy; clicked => { root.pin(); } }
+    if (root.pin-supported): Action { x: root.card ? 10px : parent.width - 36px; y: root.card ? 10px : (parent.height - 32px) / 2; width: 32px; height: 32px; icon: @image-url("icons/pin.svg"); selected: root.item.pinned; checkable: true; label: root.item.pinned ? "Открепить локально" : "Закрепить локально"; accent: root.accent; enabled: !root.pin-busy; clicked => { root.pin(); } }
 }
 
 component NoirSlider inherits Rectangle {
@@ -258,21 +301,26 @@ component TrackCarousel inherits Rectangle {
     Action { x:root.reference-layout ? root.width*0.825 : parent.width - 52px;y:(root.height - 48px)/2;width:48px;height:48px;border-radius:24px;icon:@image-url("icons/chevron-right.svg");icon-size:24px;accent:root.accent;background:#39151b80;border-color:#ffc6d036;label:"Следующий трек";enabled:root.can-next && !root.busy;clicked=>{root.next();} }
 }
 
-component TrackLine inherits Rectangle {
+component TrackColumns inherits Rectangle {
+    in property <bool> compact;
+    out property <bool> show-album: !root.compact;
+    out property <bool> show-added: root.width >= 1040px;
+    out property <length> title-x: 120px;
+    out property <length> album-x: root.width * 0.405;
+    out property <length> added-x: root.width * 0.64;
+    out property <length> duration-x: root.show-added ? root.width * 0.81 : root.width - 200px;
+    out property <length> title-width: (root.show-album ? root.album-x : root.duration-x) - root.title-x - 20px;
+    out property <length> album-width: (root.show-added ? root.added-x : root.duration-x) - root.album-x - 20px;
+}
+component TrackLine inherits TrackColumns {
     in property <bool> reorder-enabled;
-    in property <string> reorder-context;
     callback reorder(int);
-    private property <string> drag-key: root.reorder-context + ":" + root.art-key + ":" + root.number;
-    changed drag-key => { reorder-handle.armed = false; }
-    changed reorder-enabled => { reorder-handle.armed = false; }
     in property <bool> playing;
     in property <bool> animations-enabled;
-    private property <bool> pulse;
-    Timer { interval: 700ms; running: root.current && root.playing && root.animations-enabled; triggered => { root.pulse = !root.pulse; } }
+    in property <[int]> levels;
     in property <bool> current;
     in property <TrackData> track;
     in property <int> number;
-    in property <bool> compact;
     in property <color> accent;
     in property <bool> playback-enabled;
     callback play;
@@ -291,32 +339,29 @@ component TrackLine inherits Rectangle {
     init => { root.artwork = root.artwork-needed(root.track.provider, root.track.id); }
     changed art-key => { root.artwork = root.artwork-needed(root.track.provider, root.track.id); }
     changed artwork-revision => { root.artwork = root.artwork-needed(root.track.provider, root.track.id); }
-    property <length> title-width: root.compact ? root.width - 268px : (root.width - 276px) * 0.58;
-    height: 60px; border-radius: 6px;
-    background: root.track.selected ? root.accent.with-alpha(0.28) : root.current ? root.accent.with-alpha(0.20) : touch.has-hover ? root.accent.with-alpha(0.09) : transparent;
+    height: 64px; border-radius: 8px;
+    background: root.track.selected ? root.accent.with-alpha(0.28) : root.current ? root.accent.with-alpha(0.16) : touch.has-hover ? root.accent.with-alpha(0.09) : transparent;
     border-width: (row-focus.has-focus && InputMode.keyboard) ? 1px : 0px;
     border-color: root.accent;
     accessible-role: list-item;
     accessible-label: (root.track.selected ? "Выделен, " : "") + (root.current ? "Текущий трек, " : "") + track.title + ", " + track.artists + ", " + track.album + ", " + track.duration + (track.unavailable ? ", недоступен" : "");
     accessible-action-default => { if (!InputMode.modal && root.playback-enabled && !root.track.unavailable) { root.play(); } }
     forward-focus: row-focus;
-    Text { visible: !root.current; x: 12px; width: 22px; height: root.height; text: root.number; color: #968988; font-size: 11px; vertical-alignment: center; }
+    Text { visible: !root.current; x: 12px; width: 22px; height: root.height; text: root.number; color: #968988; font-size: 13px; vertical-alignment: center; }
     if (root.current): Rectangle {
-        x: 11px; y: (parent.height - 20px) / 2; width: 20px; height: 20px; border-radius: 10px;
-        background: root.accent.with-alpha(0.15); border-width: 1px; border-color: root.accent.with-alpha(0.4);
-        opacity: (root.playing && root.animations-enabled) ? (root.pulse ? 0.4 : 1) : 0.75;
-        animate opacity { duration: root.animations-enabled ? 650ms : 0ms; easing: ease-in-out; }
-        Rectangle { x: 6px; y: 6px; width: 8px; height: 8px; border-radius: 4px; background: root.accent; }
+        x:0px;y:0px;width:3px;height:parent.height;background:#f52b61;
     }
-    Sleeve { x: 43px; y: 8px; width: 44px; height: 44px; accent: root.accent; artwork: root.artwork; }
+    if (root.current): Rectangle {x:12px;y:20px;width:26px;height:24px;background:transparent;
+        for level[i] in root.levels:Rectangle {x:i*5px;y:(parent.height - self.height)/2;width:3px;height:3px + 21px * (root.playing && root.animations-enabled ? level / 100.0 : 0);border-radius:1.5px;background:#f52b61;animate height {duration:root.animations-enabled ? 60ms : 0ms;easing:ease-in-out;}}
+    }    Sleeve { x: 60px; y: 6px; width: 52px; height: 52px; accent: root.accent; artwork: root.artwork; }
     VerticalLayout {
-        x: 104px; width: root.title-width; height: root.height; spacing: 3px; padding-top: 9px; padding-bottom: 9px;
-        Text { text: root.track.title; color: root.track.unavailable ? #9a8b87 : #ece2dc; font-size: 15px; font-weight: 500; overflow: elide; }
-        Text { text: root.track.artists; color: #b1a6a1; font-size: 12px; overflow: elide; }
+        x: root.title-x; width: root.title-width; height: root.height; spacing: 3px; padding-top: 9px; padding-bottom: 9px;
+        Text { text: root.track.title; color: root.track.unavailable ? #9a8b87 : #ece2dc; font-size: 18px; font-weight: 500; overflow: elide; }
+        Text { text: root.track.artists; color: #b1a6a1; font-size: 14px; overflow: elide; }
     }
-    if (!root.compact): Text { x: 124px + root.title-width; width: root.width - self.x - 156px; height: root.height; text: root.track.album; color: #b1a6a1; vertical-alignment: center; overflow: elide; font-size: 11px; }
-    Text { x: root.width - 146px; width: 44px; height: root.height; text: root.track.duration; color: #b0a19a; horizontal-alignment: right; vertical-alignment: center; font-size: 11px; }
-    Rectangle { x: 8px; y: parent.height - 1px; width: parent.width - 16px; height: 1px; background: #ffffff04; }
+    if (root.show-album):Text {x:root.album-x;width:root.album-width;height:parent.height;text:root.track.album;color:#d9cbd0;font-size:16px;vertical-alignment:center;overflow:elide;}
+    if (root.show-added):Text {x:root.added-x;width:root.duration-x - self.x - 18px;height:parent.height;text:root.track.added=="" ? "—" : root.track.added;color:#c7b9bf;font-size:14px;vertical-alignment:center;overflow:elide;}
+    Text {x:root.duration-x;width:54px;height:parent.height;text:root.track.duration;color:#d9cbd0;font-size:15px;vertical-alignment:center;horizontal-alignment:center;}    Rectangle { x: 8px; y: parent.height - 1px; width: parent.width - 16px; height: 1px; background: #e7afc61c; }
     row-focus := FocusScope {
         enabled: !InputMode.modal && (root.selection-enabled || (root.playback-enabled && !root.track.unavailable));
         key-pressed(event) => {
@@ -345,28 +390,19 @@ component TrackLine inherits Rectangle {
                 if (event.button == PointerEventButton.right && root.mutation-enabled) { if (root.selection-enabled && !root.track.selected) { root.select(false, false); } root.menu(); }
             }
         }
-        moved => { if (self.pressed && root.selection-enabled && abs(self.mouse-y - self.press-y) > 8px) { self.selecting = true; root.drag-select(round((self.mouse-y - self.press-y) / 60px)); } }
+        moved => { if (self.pressed && root.selection-enabled && abs(self.mouse-y - self.press-y) > 8px) { self.selecting = true; root.drag-select(round((self.mouse-y - self.press-y) / 64px)); } }
         clicked => { if (!self.selecting && !self.modified-click && root.playback-enabled && !root.track.unavailable) { root.play(); } }
     }
-    Action { x: root.width - 89px; y: 12px; width: 36px; icon: @image-url("icons/heart.svg"); accent: root.accent; selected: root.track.liked; checkable: true; label: (root.track.liked ? "Убрать из избранного: " : "В избранное: ") + root.track.title; enabled: root.mutation-enabled; clicked => { root.like(); } }
-    Action { x: root.width - 47px; y: 12px; width: 36px; text: "···"; accent: root.accent; label: "Добавить в плейлист / действия: " + root.track.title; enabled: root.mutation-enabled; clicked => { root.menu(); } }
-    if (root.reorder-enabled): Rectangle {
-        x: 4px; y: 0px; width: 32px; height: parent.height; background: root.reorder-enabled ? root.accent.with-alpha(0.06) : transparent;
-        Image { x: 8px; y: 22px; width: 16px; height: 16px; source: @image-url("icons/reorder.svg"); colorize: root.accent; }
-    }
-    reorder-handle := TouchArea {
-        x: 4px; y: 0px; width: 32px; height: parent.height; enabled: root.reorder-enabled && !InputMode.modal; mouse-cursor: pointer;
-        property <bool> armed;
-        private property <length> start-y;
-        pointer-event(event) => {
-            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) { self.armed = true; self.start-y = self.mouse-y; row-focus.focus(); }
-            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up && self.armed) { self.armed = false; root.reorder(round((self.mouse-y - self.start-y) / 60px)); }
-            if (event.kind == PointerEventKind.cancel) { self.armed = false; }
-        }
-    }
+    Action { x: root.width - 89px; y:14px;width:36px;icon:root.track.liked ? @image-url("icons/heart-filled.svg") : @image-url("icons/heart.svg");icon-size:26px;icon-color:root.track.liked ? #ed2457 : #ddd0d7;background:transparent;border-width:0px; accent: root.accent; selected: root.track.liked; checkable: true; label: (root.track.liked ? "Убрать из избранного: " : "В избранное: ") + root.track.title; enabled: root.mutation-enabled; clicked => { root.like(); } }
+    Action { x: root.width - 47px; y:14px;width:36px;text:"•••";text-size:17px;background:transparent;border-width:0px; accent: root.accent; label: "Добавить в плейлист / действия: " + root.track.title; enabled: root.mutation-enabled; clicked => { root.menu(); } }
 }
 
 export component AppWindow inherits Window {
+    in property <[int]> track-levels: [0,0,0,0,0];
+    out property <bool> track-meter-active: root.player-mode==0 && !root.reduced-motion && root.audio-animate && root.audio-playing && !root.audio-busy && root.tracks.length>0 && !root.catalog-mode && root.view<9 && root.view!=2 && root.view!=3;
+    callback track-meter-toggle(bool);
+    changed track-meter-active => {root.track-meter-toggle(root.track-meter-active);}
+    in property <string> app-version;
     title: "Noir Flow";
     preferred-width: 1672px; preferred-height: 941px; min-width: root.floating-player ? 1240px : 900px; min-height: root.floating-player ? 740px : 560px;
     max-width: root.floating-player ? 1240px : 100000px; max-height: root.floating-player ? 740px : 100000px;
@@ -381,6 +417,7 @@ export component AppWindow inherits Window {
     changed wave-notice => { if (root.wave-notice != "") { root.show-error(root.wave-notice); } }
     changed eq-message => { if (root.eq-message != "") { root.show-error(root.eq-message); } }
     changed settings-status => { if (root.settings-status != "") { root.show-error(root.settings-status); } }
+    changed account-error => { if (root.account-error != "") { root.show-error(root.account-error); } }
     in-out property <bool> lyrics-open;
     in property <[LyricData]> lyric-lines;
     in property <int> lyric-index: -1;
@@ -408,7 +445,6 @@ export component AppWindow inherits Window {
     in property <string> duration-time;
     private property <int> unmuted-volume: 50;
     in-out property <bool> library-menu;
-    in property <bool> unread-notifications;
     in property <int> track-total;
     in-out property <string> collection-query;
     in-out property <int> collection-sort;
@@ -424,9 +460,11 @@ export component AppWindow inherits Window {
     in-out property <bool> saved-grid: true;
     in property <[int]> catalog-grid-starts;
     in property <[int]> catalog-grid-slots;
-    property <length> grid-step:root.view==2 ? min(300px,(root.width - root.sidebar-width - 56px)/4) : 180px;
+    property <int> playlist-columns:max(1,floor((root.width - root.sidebar-width - 56px)/300px));
+    property <length> grid-step:root.view==2 ? (root.width - root.sidebar-width - 56px) / root.playlist-columns : 180px;
     property <length> grid-card-width:root.view==2 ? root.grid-step - 16px : 168px;
-    out property <int> catalog-columns: max(1, floor((root.width - root.sidebar-width - 40px) / root.grid-step));
+    property <length> playlist-card-height:min(root.grid-card-width * 0.84,max(160px,root.height - root.table-top - 144px));
+    out property <int> catalog-columns:root.view==2 ? root.playlist-columns : max(1, floor((root.width - root.sidebar-width - 56px) / root.grid-step));
     callback catalog-layout-changed;
     changed catalog-columns => { root.catalog-layout-changed(); }
     in property <int> selected-count;
@@ -654,25 +692,29 @@ export component AppWindow inherits Window {
     property <color> sidebar-color: #131014;
     property <length> sidebar-width: collapsed ? 72px : 292px * root.width-scale;
     property <bool> compact: root.width - root.sidebar-width < 760px;
-    property <length> table-top:root.view==0 ? 300px : root.view==1 || root.view==6 || root.view==2 || root.view==7 || root.view==8 ? 232px : 194px;
+    property <length> table-top:root.view==0 ? 310px : root.view==1 || root.view==6 || root.view==2 || root.view==7 || root.view==8 ? 248px : 194px;
 
     Image {visible:!root.floating-player;width:parent.width;height:parent.height;source:@image-url("cinematic-background-v1.png");image-fit:fill;}
+    if (!root.floating-player && root.view != 9): Rectangle {x:0px;y:0px;width:parent.width;height:parent.height;background:@linear-gradient(115deg,#100307e8,#10080be8 65%,#230715cc);}
     side := Rectangle {
         visible:root.player-mode==0;x:0px;y:0px;width:root.sidebar-width;height:parent.height;background:#0b0b0d12;clip:true;
         opacity: root.player-opacity;
         animate opacity {duration:root.reduced-motion ? 0ms : root.player-opacity < 0.5 ? 120ms : 260ms;easing:ease-in-out;}
         Rectangle {x:parent.width - 1px;width:1px;height:parent.height;background:#cc687533;}
-        Image {x:root.collapsed ? 15px : 52px*root.width-scale;y:40px*root.layout-scale;width:44px*root.width-scale;height:24px*root.layout-scale;source:@image-url("icons/noir-wave.svg");image-fit:contain;}
-        if(!root.collapsed):Text {x:108px*root.width-scale;y:36px*root.layout-scale;text:"NOIR FLOW";font-size:21px*root.width-scale;letter-spacing:3px*root.width-scale;color:#F5F2F3;font-weight:600;}
+        Image {x:24px*root.width-scale;y:30px*root.layout-scale;width:36px;height:36px;source:@image-url("icons/wave.svg");colorize:root.accent;image-fit:contain;}
+        if(!root.collapsed):Text {x:max(60px,72px*root.width-scale);y:30px*root.layout-scale;text:"Noir Flow";font-size:max(16px,28px*root.width-scale);font-weight:600;color:#F5F2F3;}
         Action {x:20px;y:24px;width:parent.width - 40px;height:54px;background:transparent;border-width:0px;label:"Разделы библиотеки и сворачивание панели";clicked=>{root.library-menu = !root.library-menu;}}
-        VerticalLayout {x:root.collapsed ? 6px : 26px*root.width-scale;y:110px*root.layout-scale;width:parent.width - (root.collapsed ? 12px : 40px*root.width-scale);height:346px*root.layout-scale;spacing:2px*root.layout-scale;
+        VerticalLayout {x:root.collapsed ? 6px : 26px*root.width-scale;y:110px*root.layout-scale;width:parent.width - (root.collapsed ? 12px : 40px*root.width-scale);height:458px*root.layout-scale;spacing:2px*root.layout-scale;
             NavItem {density:root.layout-scale;text:root.collapsed ? "" : "Главная";icon:@image-url("icons/home.svg");label:"Главная";accent:root.accent;selected:root.view==10;clicked=>{root.navigate(10);}}
             NavItem {density:root.layout-scale;text:root.collapsed ? "" : "Моя волна";icon:@image-url("icons/wave.svg");label:"Моя волна";accent:root.accent;selected:root.view==9;clicked=>{root.navigate(9);}}
             NavItem {density:root.layout-scale;text:root.collapsed ? "" : "Плейлисты";icon:@image-url("icons/playlists.svg");label:"Плейлисты";accent:root.accent;selected:root.view==2 || root.view==4;clicked=>{root.navigate(2);}}
-            NavItem {density:root.layout-scale;text:root.collapsed ? "" : "Любимые";icon:@image-url("icons/heart.svg");label:"Любимые треки";accent:root.accent;selected:root.view==0;clicked=>{root.navigate(0);}}
+            NavItem {density:root.layout-scale;text:root.collapsed ? "" : "Любимое";icon:@image-url("icons/heart.svg");label:"Любимые треки";accent:root.accent;selected:root.view==0;clicked=>{root.navigate(0);}}
+            NavItem {density:root.layout-scale;text:root.collapsed ? "" : "Альбомы";icon:@image-url("icons/album.svg");label:"Сохранённые альбомы";accent:root.accent;selected:root.view==7;clicked=>{root.navigate(7);}}
+            NavItem {density:root.layout-scale;text:root.collapsed ? "" : "Исполнители";icon:@image-url("icons/artist.svg");label:"Любимые исполнители";accent:root.accent;selected:root.view==8;clicked=>{root.navigate(8);}}
             NavItem {density:root.layout-scale;text:root.collapsed ? "" : "История";icon:@image-url("icons/history.svg");label:"История";accent:root.accent;selected:root.view==11;clicked=>{root.navigate(11);}}
             NavItem {density:root.layout-scale;text:root.collapsed ? "" : "Настройки";icon:@image-url("icons/settings.svg");label:"Настройки";accent:root.accent;selected:root.view==3;clicked=>{root.navigate(3);}}
         }
+        Action {x:16px;y:parent.height - 160px;width:parent.width - 32px;height:44px;border-radius:16px;background:#35101f99;border-color:#e96b8e3b;icon:@image-url("icons/avatar.svg");icon-size:28px;icon-left:12px;text:root.collapsed ? "" : "Аккаунт";text-indent:50px;text-size:14px;label:"Открыть параметры аккаунта";accent:root.accent;clicked=>{root.navigate(3);root.settings-section=4;}}
     }
     Rectangle {
         visible: root.player-mode == 0;
@@ -680,7 +722,7 @@ export component AppWindow inherits Window {
         animate opacity {duration:root.reduced-motion ? 0ms : root.player-opacity < 0.5 ? 120ms : 260ms;easing:ease-in-out;}
         x: root.sidebar-width; width: max(680px,parent.width - root.sidebar-width); height: max(560px,parent.height);
         Rectangle {
-            x: root.view==9 ? (parent.width - self.width) / 2 : root.view==10 ? parent.width - 572px*root.width-scale : 108px; y: root.view==10 ? 30px*root.layout-scale : 24px; width: root.view==9 ? min(620px, parent.width - 56px) : root.view==10 ? 408px*root.width-scale : min(500px, parent.width - 250px); height: root.view==10 ? 46px*root.layout-scale : root.view==9 ? 44px : 36px; border-radius: self.height / 2; background: #0c090c96;
+            x: root.view==9 ? (parent.width - self.width)/2 : root.view==10 ? parent.width - 572px*root.width-scale : parent.width - min(650px,parent.width - 306px) - 178px; y:root.view==10 ? 40px : 20px; width:root.view==9 ? min(620px,parent.width - 56px) : root.view==10 ? 408px*root.width-scale : min(650px,parent.width - 306px); height:44px; border-radius: self.height / 2; background: #0c090c96;
             border-width: 1px; border-color: search.has-focus ? root.accent : #c451635b;
             Image { x:(root.view==10 || root.wide-wave) ? 18px*root.width-scale : 13px; y:(root.view==10 || root.wide-wave) ? 12px*root.layout-scale : 10px; width:(root.view==10 || root.wide-wave) ? max(16px,22px*root.layout-scale) : 16px; height:self.width; source: @image-url("icons/search.svg"); colorize: #baa29a; }
             if (root.query == "" && !search.has-focus): Text { x: (root.view==10 || root.wide-wave) ? 54px*root.width-scale : 42px; width: parent.width - 80px; height: parent.height; text: "Поиск треков, исполнителей, альбомов"; color: #b6aab0; font-size:root.view==10 ? max(12px,16px*root.layout-scale) : root.wide-wave ? 15px : 13px; vertical-alignment: center; overflow: elide; }
@@ -694,52 +736,45 @@ export component AppWindow inherits Window {
             }
             if (root.query != ""): Action { x: parent.width - 36px; width: 34px; height: 34px; y: (parent.height - 34px) / 2; icon: @image-url("icons/close.svg"); label: "Очистить поиск"; quiet: true; accent: root.accent; clicked => { root.query = ""; root.query-edited(""); search.focus(); } }
         }
-        if(root.view!=10):Action { x: 28px; y: 24px; width: 34px; icon: @image-url("icons/chevron-left.svg"); label: "Назад"; quiet: true; accent: root.accent; enabled: root.can-back; clicked => { root.history-back(); } }
-        if(root.view!=10):Action { x: 66px; y: 24px; width: 34px; icon: @image-url("icons/chevron-right.svg"); label: "Вперёд"; quiet: true; accent: root.accent; enabled: root.can-forward; clicked => { root.history-forward(); } }
-        eyebrow-label := Text { visible: root.view!=10 && root.view!=9 && !root.wide-wave; x:root.view==10 ? 50px*root.width-scale : 28px; y:root.view==10 ? 29px*root.layout-scale : 87px; width: self.preferred-width; height: 15px; text:root.view==10 ? "ДОБРО ПОЖАЛОВАТЬ В NOIR FLOW" : root.eyebrow; color:#b8acb1;font-size:root.view==10 ? max(10px,14px*root.layout-scale) : 11px;letter-spacing:root.view==10 ? 3.2px*root.width-scale : 1.8px; }
-        if(root.view!=10 && root.view!=9 && !root.wide-wave):Rectangle { x: eyebrow-label.x + eyebrow-label.width + 12px; y: 93px; width: 30px; height: 1px; background: root.accent.with-alpha(0.7); }
-        if (root.entity-artwork.kind > 0): ArtworkTile { x:28px; y:110px; width:64px; height:64px; target:root.entity-artwork; accent:root.accent; supported:root.catalog-artwork-supported; artwork-revision:root.artwork-revision; artwork-needed(kind,provider,id) => { return root.catalog-artwork-needed(kind,provider,id); } }
-        Text { x:root.view==10 ? 50px*root.width-scale : root.view==0 ? 204px : root.entity-artwork.kind > 0 ? 108px : 27px; y:root.view==10 ? 47px*root.layout-scale : root.view==9 ? 82px : root.wide-wave ? 82px : 110px; width: root.entity-artwork.kind > 0 ? parent.width - self.x - (root.view == 4 && root.playlist-editable ? 240px : (root.entity-saved-known && (root.view == 5 || root.view == 6) ? 132px : 80px)) : parent.width - 260px; text:root.view==10 ? "Ваша музыка" : root.heading; color: #F5F2F3; font-size:root.view==10 ? max(24px,42px*root.layout-scale) : root.view==9 ? 34px : root.wide-wave ? 38px : 34px; font-weight:root.view==10 ? 600 : root.view==9 ? 600 : root.wide-wave ? 600 : 500; overflow: elide; }
+        if(root.view==4 || root.view==5 || root.view==6):Action { x: 28px; y: 24px; width: 34px; icon: @image-url("icons/chevron-left.svg"); label: "Назад"; quiet: true; accent: root.accent; enabled: root.can-back; clicked => { root.history-back(); } }
+        if(root.view==4 || root.view==5 || root.view==6):Action { x: 66px; y: 24px; width: 34px; icon: @image-url("icons/chevron-right.svg"); label: "Вперёд"; quiet: true; accent: root.accent; enabled: root.can-forward; clicked => { root.history-forward(); } }
+        if (root.entity-artwork.kind > 0): ArtworkTile { x:28px; y:82px; width:96px; height:96px; target:root.entity-artwork; accent:root.accent; supported:root.catalog-artwork-supported; artwork-revision:root.artwork-revision; artwork-needed(kind,provider,id) => { return root.catalog-artwork-needed(kind,provider,id); } }
+        Text { x:root.view==10 ? 50px*root.width-scale : root.view==0 ? 188px : root.entity-artwork.kind > 0 ? 148px : 28px; y:root.view==10 ? 47px*root.layout-scale : 82px; width: root.entity-artwork.kind > 0 ? parent.width - self.x - (root.view == 4 && root.playlist-editable ? 240px : (root.entity-saved-known && (root.view == 5 || root.view == 6) ? 132px : 80px)) : parent.width - 260px; text:root.view==10 ? "Ваша музыка" : root.view==0 ? "Любимые треки" : root.heading; color: #F5F2F3; font-size:root.view==10 ? max(24px,42px*root.layout-scale) : root.view==9 ? 34px : root.wide-wave ? 38px : 34px; font-weight:root.view==10 ? 600 : root.view==9 ? 600 : root.wide-wave ? 600 : 500; overflow: elide; }
         if (root.view != 9 && root.view != 10): Action { x: parent.width - 68px; y: 115px; width: 40px; height: 36px; icon: @image-url("icons/refresh.svg"); label: root.connected ? "Обновить выбранную категорию" : "Подключиться и обновить библиотеку"; accent: root.accent; enabled: !root.loading; clicked => { root.reconnect(); } }
-        if(root.view==10):Text {x:50px*root.width-scale;y:97px*root.layout-scale;width:parent.width - 100px*root.width-scale;text:"Коллекция, рекомендации и новая музыка — в одном месте";font-size:max(12px,20px*root.layout-scale);color:#b1a1a8;}
-        Action {visible: root.view != 9; x:parent.width - 144px*root.width-scale;y:root.wide-wave ? 82px : 30px*root.layout-scale;width:46px*root.width-scale;height:46px*root.layout-scale;border-radius:23px;border-color:#ffc6d020;background:#140c1166;icon:@image-url("icons/bell.svg");icon-size:25px;label:"Новые релизы";clicked=>{root.navigate(14);}}
-        if(root.unread-notifications && root.view != 9):Rectangle {x:parent.width - 116px*root.width-scale;y:root.wide-wave ? 87px : 35px*root.layout-scale;width:10px*root.layout-scale;height:10px*root.layout-scale;border-radius:5px;background:#ff365b;}
-        Image {visible: root.view != 9; x:parent.width - 82px*root.width-scale;y:root.wide-wave ? 82px : 30px*root.layout-scale;width:46px*root.width-scale;height:46px*root.layout-scale;source:@image-url("icons/avatar.svg");}
-        Action {visible: root.view != 9; x:parent.width - 82px*root.width-scale;y:root.wide-wave ? 82px : 30px*root.layout-scale;width:46px*root.width-scale;height:46px*root.layout-scale;border-radius:23px;quiet:true;label:"Аккаунт";clicked=>{if(root.signed-in){root.navigate(3);}else{root.account-dialog = 1;}}}
         if ((root.view == 5 || root.view == 6) && root.entity-saved-supported && root.entity-saved-known): Action { x: parent.width - 124px; y: 115px; width: 36px; icon: @image-url("icons/heart.svg"); accent: root.accent; checkable: true; selected: root.entity-saved; label: root.view == 6 ? (root.entity-saved ? "Отписаться от исполнителя" : "Подписаться на исполнителя") : (root.entity-saved ? "Убрать альбом из избранного" : "Сохранить альбом"); enabled: root.connected && !root.loading && !root.loading-more && !root.view-failed && !root.mutation-busy && !root.mutation-blocked; clicked => { root.set-entity-saved(!root.entity-saved); } }
-        if (root.view == 2 || (root.view == 4 && root.playlist-editable)): Action { x: parent.width - 230px; y: 115px; width: 150px; text: root.view == 2 ? "+ Плейлист" : "Переименовать"; accent: root.accent; enabled: root.connected && !root.mutation-busy && !root.mutation-blocked; clicked => { root.playlist-title = root.view == 4 ? root.heading : ""; root.editor-mode = root.view == 2 ? 2 : 3; } }
-        if(root.view!=10):Text { x:root.view==0 ? 204px : root.entity-artwork.kind > 0 ? 108px : 29px; y: root.view==9 ? 132px : root.wide-wave ? 136px : 158px; width: parent.width - self.x - 29px; text: root.view == 10 ? "Слушай любимое и открывай новое" : root.view == 11 ? "Локальная история Noir Flow" : root.view == 12 ? "По истории Noir Flow. Данные могут отличаться от Яндекс Музыки." : root.view == 9 ? "Персональный поток музыки, который подстраивается под вас" : root.view == 7 ? "Альбомы, которые ты сохранил" : root.view == 8 ? "Исполнители в твоём избранном" : root.view == 4 || root.view == 5 || root.view == 6 ? root.entity-subtitle : root.view == 3 ? "Звук, эквалайзер и параметры приложения" : root.view == 2 ? "Твоя музыка, собранная в истории" : root.view == 1 ? "Найди то, что звучит в голове" : "Любимые композиции"; color: root.wide-wave ? #c6b5bb : #ad9c92; font-size: root.view==9 ? 15px : root.wide-wave ? 16px : 12px; overflow: elide; }
-        if(root.view==0):Rectangle {x:50px;y:110px;width:128px;height:128px;border-radius:20px;border-width:1px;border-color:#dc44665a;background:@linear-gradient(135deg,#631126,#260d16);
-            Image {x:32px;y:32px;width:64px;height:64px;source:@image-url("icons/heart-filled.svg");colorize:#e42450;}
+        if (root.view == 2 || (root.view == 4 && root.playlist-editable)): Action { x:parent.width - (root.view==2 ? 260px : 230px); y:root.view==2 ? 94px : 115px; width:root.view==2 ? 190px : 150px; text: root.view == 2 ? "+ Создать плейлист" : "Переименовать"; selected:root.view==2; border-radius:20px; accent: root.accent; enabled: root.connected && !root.mutation-busy && !root.mutation-blocked; clicked => { root.playlist-title = root.view == 4 ? root.heading : ""; root.editor-mode = root.view == 2 ? 2 : 3; } }
+        if(root.view!=10 && root.view!=3):Text { x:root.view==0 ? 188px : root.entity-artwork.kind > 0 ? 148px : 28px; y:134px; width: parent.width - self.x - 29px; text: root.view == 10 ? "Слушай любимое и открывай новое" : root.view == 11 ? "Локальная история Noir Flow" : root.view == 12 ? "По истории Noir Flow. Данные могут отличаться от Яндекс Музыки." : root.view == 9 ? "Персональный поток музыки, который подстраивается под вас" : root.view == 7 ? "Альбомы, которые ты сохранил" : root.view == 8 ? "Исполнители в твоём избранном" : root.view == 4 || root.view == 5 || root.view == 6 ? root.entity-subtitle : root.view == 3 ? "Звук, эквалайзер и параметры приложения" : root.view == 2 ? "Плейлисты для любого настроения" : root.view == 1 ? "Найди то, что звучит в голове" : "Любимые композиции"; color: root.wide-wave ? #c6b5bb : #ad9c92; font-size: root.view==9 ? 15px : root.wide-wave ? 16px : 12px; overflow: elide; }
+        if(root.view==0):Rectangle {x:28px;y:82px;width:136px;height:136px;border-radius:20px;border-width:1px;border-color:#dc44665a;background:@linear-gradient(135deg,#631126,#260d16);
+            Image {x:32px;y:32px;width:72px;height:72px;source:@image-url("icons/heart-filled.svg");colorize:#e42450;}
         }
-        if(root.view==0):HorizontalLayout {x:204px;y:197px;height:38px;spacing:10px;
+        if(root.view==0):HorizontalLayout {x:188px;y:174px;height:42px;spacing:10px;
             Action {width:132px;height:38px;text:"Слушать";icon:@image-url("icons/play.svg");selected:true;accent:root.accent;border-radius:19px;enabled:root.audio-available && root.tracks.length>0 && !root.loading && !root.loading-more && !root.has-next && !root.audio-busy;clicked=>{root.play-collection(false);}}
             Action {width:38px;height:38px;icon:@image-url("icons/shuffle.svg");label:"Перемешать и слушать коллекцию";accent:root.accent;border-radius:19px;enabled:root.audio-available && root.tracks.length>0 && !root.loading && !root.loading-more && !root.has-next && !root.audio-busy;clicked=>{root.play-collection(true);}}
         }
         if (root.view == 0): HorizontalLayout {
-            x: 28px; y: 251px; width: parent.width - 56px; height: 36px; spacing: 12px;
+            x:28px; y:root.view==0 ? 248px : 184px; width:parent.width - 56px; height:44px; spacing: 12px;
             Rectangle {
-                horizontal-stretch: 1; border-radius: 6px; background: #100a0a80; border-width: 1px; border-color: collection-search.has-focus ? root.accent : #ffffff20;
+                horizontal-stretch: 1; border-radius:22px; background:#27141c80; border-width: 1px; border-color: collection-search.has-focus ? root.accent : #ffffff20;
                 Text { x: 12px; height: parent.height; vertical-alignment: center; text: collection-search.text == "" ? "Поиск в избранном" : ""; color: #9690a6; font-size: 12px; }
-                collection-search := TextInput { x: 12px; width: parent.width - 52px; height: parent.height; vertical-alignment: center; single-line: true; text <=> root.collection-query; color: #ecdfd5; font-size: 12px; enabled: !InputMode.modal; accessible-label: "Поиск в избранном по названию, исполнителю или альбому"; edited => { root.collection-changed(); } }
+                collection-search := TextInput { x: 12px; width: parent.width - 52px; height: parent.height; vertical-alignment: center; single-line: true; text <=> root.collection-query; color: #ecdfd5; font-size:14px; enabled: !InputMode.modal; accessible-label: "Поиск в избранном по названию, исполнителю или альбому"; edited => { root.collection-changed(); } }
                 if (root.collection-query != ""): Action { x: parent.width - 36px; width: 34px; height: 34px; y: 1px; icon: @image-url("icons/close.svg"); label: "Очистить поиск в избранном"; quiet: true; accent: root.accent; clicked => { root.collection-query = ""; root.collection-changed(); collection-search.focus(); } }
             }
-            ComboBox { width: 180px; model: ["Порядок коллекции", "По названию", "По исполнителю", "По альбому"]; current-index <=> root.collection-sort; enabled: !InputMode.modal; accessible-label: "Сортировка избранного"; selected(value) => { root.collection-changed(); } }
+            RubySelect { width: 180px; model: ["Порядок коллекции", "По названию", "По исполнителю", "По альбому"]; current-index <=> root.collection-sort; enabled: !InputMode.modal; accessible-label: "Сортировка избранного"; selected(value) => { root.collection-changed(); } }
         }
         if (root.view == 2 || root.view == 7 || root.view == 8): HorizontalLayout {
-            x: 28px; y: 251px; width: parent.width - 56px; height: 36px; spacing: 12px;
+            x:28px; y:root.view==0 ? 248px : 184px; width:parent.width - 56px; height:44px; spacing: 12px;
             Rectangle {
-                horizontal-stretch: 1; border-radius: 6px; background: #100a0a80; border-width: 1px; border-color: saved-search.has-focus ? root.accent : #ffffff20;
-                Text { x: 12px; width: parent.width - 52px; height: parent.height; vertical-alignment: center; text: saved-search.text == "" ? (root.has-next ? "Поиск среди загруженных" : "Поиск в сохранённом") : ""; color: #9690a6; font-size: 12px; overflow: elide; }
-                saved-search := TextInput { x: 12px; width: parent.width - 52px; height: parent.height; vertical-alignment: center; single-line: true; text <=> root.saved-query; color: #ecdfd5; font-size: 12px; enabled: !InputMode.modal; accessible-label: "Поиск в загруженных альбомах и исполнителях"; edited => { root.saved-catalog-changed(); } }
+                horizontal-stretch: 1; border-radius:22px; background:#27141c80; border-width: 1px; border-color: saved-search.has-focus ? root.accent : #ffffff20;
+                Text { x: 12px; width: parent.width - 52px; height: parent.height; vertical-alignment: center; text:saved-search.text=="" ? (root.view==2 ? "Поиск по плейлистам" : root.view==7 ? "Поиск по альбомам" : "Поиск по исполнителям") : ""; color: #9690a6; font-size: 12px; overflow: elide; }
+                saved-search := TextInput { x: 12px; width: parent.width - 52px; height: parent.height; vertical-alignment: center; single-line: true; text <=> root.saved-query; color: #ecdfd5; font-size:14px; enabled: !InputMode.modal; accessible-label: "Поиск в загруженных альбомах и исполнителях"; edited => { root.saved-catalog-changed(); } }
                 if (root.saved-query != ""): Action { x: parent.width - 36px; width: 34px; height: 34px; y: 1px; icon: @image-url("icons/close.svg"); label: "Очистить поиск в сохранённом"; quiet: true; accent: root.accent; clicked => { root.saved-query = ""; root.saved-catalog-changed(); saved-search.focus(); } }
             }
-            ComboBox { width: 150px; model: ["Порядок коллекции", "По названию"]; current-index <=> root.saved-sort; enabled: !InputMode.modal; accessible-label: "Сортировка сохранённого"; selected(value) => { root.saved-catalog-changed(); } }
+            RubySelect { width:160px; model:["Порядок коллекции", "По названию"]; current-index <=> root.saved-sort; enabled: !InputMode.modal; accessible-label: "Сортировка сохранённого"; selected(value) => { root.saved-catalog-changed(); } }
             Action { width: 76px; text: root.saved-grid ? "Список" : "Сетка"; label: root.saved-grid ? "Показать списком" : "Показать сеткой"; accent: root.accent; quiet: true; clicked => { root.saved-grid = !root.saved-grid; root.list-scroll = 0px; } }
             if (root.local-pins-supported): Action { width: 120px; text: "Закреплённые"; label: "Только локальные закрепления"; accent: root.accent; checkable: true; selected: root.pinned-only; clicked => { root.pinned-only = !root.pinned-only; root.saved-catalog-changed(); } }
         }
         if (root.view == 1): HorizontalLayout {
-            x: 28px; y: 251px; width: min(600px,parent.width - 56px); height: 36px; spacing: 8px;
+            x:28px; y:184px; width:min(600px,parent.width - 56px); height:40px; spacing: 8px;
             for label[index] in ["Всё", "Треки", "Альбомы", "Исполнители", "Плейлисты"]: Action { text:label; checkable:true; selected:root.search-category==index; accent:root.accent; clicked => {root.category-selected(index);} }
         }
         if (root.view == 6): HorizontalLayout {
@@ -810,31 +845,30 @@ export component AppWindow inherits Window {
             }
         }
         if (root.view != 3 && (root.view < 9 || root.view >= 13)): Rectangle {
-            x: 20px; y: root.table-top; width: parent.width - 40px; height: parent.height - self.y - 156px; background: root.base.with-alpha(0.42);
+            x: 20px; y: root.table-top; width: parent.width - 40px; height: parent.height - self.y - 128px; background: transparent;
             VerticalLayout {
                 spacing: 0px;
-                header := Rectangle {
-                    height: root.catalog-mode ? 0px : 34px;
-                    clip: true;
-                    property <length> title-width: root.compact || root.view == 2 ? self.width - 268px : (self.width - 276px) * 0.58;
-                    Text { x: 12px; width: 22px; height: parent.height; text: "#"; color: #a4938a; font-size: 9px; vertical-alignment: center; }
-                    Text { x: 104px; width: header.title-width; height: parent.height; text: root.view == 1 && root.query == "" ? "ИСТОРИЯ ПОИСКА" : root.catalog-mode ? "РЕЗУЛЬТАТЫ" : root.view == 2 ? "ПЛЕЙЛИСТ" : "НАЗВАНИЕ / ИСПОЛНИТЕЛЬ"; color: #a4938a; font-size: 9px; letter-spacing: 0.6px; vertical-alignment: center; overflow: elide; }
-                    if (!root.compact && root.view != 2 && !root.catalog-mode): Text { x: 124px + header.title-width; width: header.width - self.x - 156px; height: header.height; text: "АЛЬБОМ"; color: #a4938a; font-size: 9px; letter-spacing: 0.6px; vertical-alignment: center; overflow: elide; }
-                    Text { x: parent.width - 146px; width: 44px; height: parent.height; text: root.catalog-mode ? "" : root.view == 2 ? "ТРЕКИ" : "ВРЕМЯ"; color: #a4938a; font-size: 9px; horizontal-alignment: right; vertical-alignment: center; }
-                }
-                Rectangle { height: root.catalog-mode ? 0px : 1px; background: #bc90751b; }
+                header := TrackColumns {
+                    compact:root.compact;
+                    height:root.catalog-mode ? 0px : 40px;clip:true;
+                    Text {x:12px;width:24px;height:parent.height;text:"#";font-size:15px;color:#cbbcc3;vertical-alignment:center;}
+                    Text {x:header.title-x;width:header.title-width;height:parent.height;text:root.view==1 && root.query=="" ? "История поиска" : "Название";font-size:15px;color:#cbbcc3;vertical-alignment:center;overflow:elide;}
+                    if (header.show-album && !root.catalog-mode):Text {x:header.album-x;width:header.album-width;height:parent.height;text:"Альбом";font-size:15px;color:#cbbcc3;vertical-alignment:center;}
+                    if (header.show-added && !root.catalog-mode):Text {x:header.added-x;width:header.duration-x - self.x - 18px;height:parent.height;text:"Добавлено";font-size:15px;color:#cbbcc3;vertical-alignment:center;}
+                    Image {x:header.duration-x + 16px;y:9px;width:22px;height:22px;source:@image-url("icons/clock.svg");colorize:#cbbcc3;}
+                }                Rectangle { height: root.catalog-mode ? 0px : 1px; background: #bc90751b; }
                 Rectangle {
                     vertical-stretch: 1;
                     if ((root.view == 2 || root.view == 7 || root.view == 8) && root.saved-grid && root.catalog-items.length > 0): ListView {
                         enabled: !InputMode.modal;
                         content-y <=> root.list-scroll;
                         for start in root.catalog-grid-starts: Rectangle {
-                            height:root.view==2 ? root.grid-card-width + 32px : 192px;
+                            height:root.view==2 ? root.playlist-card-height + 16px : 202px;
                             for slot in root.catalog-grid-slots: Rectangle {
                                 x: slot * root.grid-step; width:root.grid-step - 4px; height: parent.height;
                                 visible: slot < root.catalog-columns && start + slot < root.catalog-items.length;
                                 if (slot < root.catalog-columns && start + slot < root.catalog-items.length): CatalogLine {
-                                    width:root.grid-card-width; card-art-size:root.view==2 ? root.grid-card-width - 32px : 128px; card:true; item:root.catalog-items[start + slot]; accent: root.accent;
+                                    width:root.grid-card-width; poster-height:root.playlist-card-height; card-art-size:root.view==2 ? root.grid-card-width - 32px : 128px; card:true; item:root.catalog-items[start + slot]; accent: root.accent;
                                     pin-supported: root.local-pins-supported; pin-busy: root.local-pin-busy;
                                     pin => { let item = root.catalog-items[start + slot]; root.set-local-pin(item.kind,item.provider,item.id,!item.pinned); }
                                     artwork-revision: root.artwork-revision; artwork-supported: root.catalog-artwork-supported;
@@ -869,7 +903,6 @@ export component AppWindow inherits Window {
                         property <length> previous-y: 0px;
                         for track[index] in root.tracks: TrackLine {
                             reorder-enabled: root.view == 4 && root.playlist-editable && root.playlist-move-available && !root.loading && !root.loading-more && !root.has-next && !root.view-failed && !root.mutation-busy && !root.mutation-blocked;
-                            reorder-context: root.playlist-reorder-context;
                             reorder(delta) => { root.move-playlist-entry(index, delta); }
                             selection-enabled: root.connected;
                             select(control,shift) => { root.select-track(index,control,shift); }
@@ -881,7 +914,7 @@ export component AppWindow inherits Window {
                             menu => { root.target-provider = track.provider; root.target-id = track.id; root.target-index = index; root.editor-mode = 1; root.choose-playlist(); }
                             playing: root.audio-playing && !root.audio-busy; animations-enabled: root.player-mode == 0 && root.audio-animate && !root.reduced-motion; artwork-revision: root.artwork-revision;
                             artwork-needed(provider,id) => { return root.artwork-needed(provider,id); }
-                            track: track; current: track.provider == root.current-provider && track.id == root.current-id; number: index + 1; compact: root.compact; accent: root.accent;
+                            levels:root.track-levels;track: track; current: track.provider == root.current-provider && track.id == root.current-id; number: index + 1; compact: root.compact; accent: root.accent;
                             playback-enabled: root.audio-available && !root.audio-busy && !((root.view == 0 || root.view == 4) ? root.loading || root.loading-more || (root.has-next && !root.load-more-failed) : false);
                             play => { root.play-track(track.provider, track.id, index); }
                         }
@@ -898,7 +931,7 @@ export component AppWindow inherits Window {
                     }
                 }
                 Rectangle {
-                    height: 44px;
+                    height: root.selected-count > 0 || root.has-next || (root.view==1 && root.query=="" && root.search-history.length>0) ? 44px : 0px;
                     if (root.view == 1 && root.query == "" && root.search-history.length > 0): Action {x:parent.width - 180px;y:4px;width:180px;text:"Очистить историю";accent:root.accent;quiet:true;clicked=>{root.clear-search-history();}}
                     if (root.view != 2 && root.has-next): Action { x: parent.width - 164px; y: 4px; width: 164px; text: root.load-more-failed ? "Повторить загрузку" : "Загрузить ещё"; label: root.load-more-failed ? "Повторить загрузку треков" : "Загрузить ещё треки"; enabled: !root.loading && !root.loading-more; accent: root.accent; quiet: true; clicked => { root.load-more(false); } }
                     if (root.selected-count > 0 && !root.has-next): Action { x: max(0px,parent.width - 380px); y: 4px; width: 180px; text: "В очередь · " + root.selected-count; accent: root.accent; selected: true; enabled: root.audio-available && !root.audio-busy; clicked => { root.add-selection-to-queue(); } }
@@ -908,30 +941,59 @@ export component AppWindow inherits Window {
             }
         }
 
-        if(root.view==3):HorizontalLayout {x:28px;y:187px;height:36px;width:parent.width - 56px;spacing:8px;
-            for title[i] in ["Общие","Воспроизведение","Аудио","Интерфейс","Аккаунт","О приложении"]:Action {text:title;border-radius:18px;accent:root.accent;selected:root.settings-section==i;clicked=>{root.settings-section = i;}}
+        if(root.view==3):HorizontalLayout {x:28px;y:156px;height:40px;width:parent.width - 56px;spacing:8px;
+            for title[i] in ["Общие","Воспроизведение","Аудио","Оформление","Аккаунт","О приложении"]:Action {text:title;text-size:12px + 4px*root.width-scale;border-radius:18px;accent:root.accent;selected:root.settings-section==i;clicked=>{root.settings-section = i;}}
         }
         if (root.view == 3): ScrollView {
             enabled: !InputMode.modal;
-            x:28px;y:238px; width: parent.width - 56px; height:parent.height - 350px;
+            x:28px;y:228px; width: parent.width - 56px; height:parent.height - 344px;
             VerticalLayout {
-                spacing: 18px;                if(root.settings-section==0 || root.settings-section==5):Rectangle {height:166px;border-radius:16px;background:#1f151980;border-width:1px;border-color:#ffffff0b;
-                    Text {x:24px;y:24px;text:"Noir Flow";font-size:26px;font-weight:600;color:#F5F2F3;}
-                    Text {x:24px;y:66px;width:parent.width - 48px;text:root.settings-section==0 ? "Ваша музыка, персональная волна и очередь в одном нативном приложении." : "Версия 0.1.0 · локальная сборка\nRust / Slint · Manrope\nМузыкальный источник — Яндекс Музыка";font-size:14px;color:#b29fa8;wrap:word-wrap;}
+                spacing: 18px;
+                if(root.settings-section==0):Rectangle {
+                    height:self.width>=1000px ? 500px : 914px;
+                    property <bool> columns:self.width>=1000px;
+                    property <length> panel-width:self.columns ? (self.width - 18px)/2 : self.width;
+                    Rectangle {x:0px;y:0px;width:parent.panel-width;height:230px;border-radius:18px;border-width:1px;border-color:#b980923b;background:@linear-gradient(115deg,#2c101caa,#10090fd9);
+                        Text {x:24px;y:22px;width:parent.width - 48px;text:"Воспроизведение";font-size:23px;font-weight:600;color:#f8e9ef;}
+                        Text {x:24px;y:72px;width:parent.width - 112px;height:42px;text:"Учитывать прослушивания и пропуски в волне";font-size:16px;color:#eddae3;wrap:word-wrap;vertical-alignment:center;}
+                        RubyToggle {x:parent.width - 76px;y:78px;checked:root.feedback-opt-in;accent:root.accent;reduced-motion:root.reduced-motion;label:"Учитывать прослушивания и пропуски в волне";toggled(value)=>{root.feedback-opt-in=value;}}
+                        Rectangle {x:24px;y:126px;width:parent.width - 48px;height:1px;background:#d7a2b125;}
+                        Text {x:24px;y:141px;width:parent.width - 112px;height:36px;text:"Записывать историю";font-size:16px;color:#eddae3;vertical-alignment:center;}
+                        RubyToggle {x:parent.width - 76px;y:145px;checked:root.listening-enabled;accent:root.accent;reduced-motion:root.reduced-motion;label:"Записывать историю прослушиваний";enabled:root.listening-supported && !root.listening-busy;toggled(value)=>{root.change-listening(false);}}
+                        Action {x:16px;y:186px;width:180px;height:30px;text:"Открыть историю  →";text-size:14px;quiet:true;accent:root.accent;clicked=>{root.navigate(11);}}
+                    }
+                    Rectangle {x:parent.columns ? parent.panel-width + 18px : 0px;y:parent.columns ? 0px : 248px;width:parent.panel-width;height:230px;border-radius:18px;border-width:1px;border-color:#b980923b;background:@linear-gradient(115deg,#2c101caa,#10090fd9);
+                        Text {x:24px;y:22px;width:parent.width - 48px;text:"Управление окнами";font-size:23px;font-weight:600;color:#f8e9ef;}
+                        Text {x:24px;y:78px;width:parent.width - 112px;height:40px;text:"Мини-плеер поверх окон";font-size:16px;color:#eddae3;wrap:word-wrap;vertical-alignment:center;}
+                        RubyToggle {x:parent.width - 76px;y:84px;checked:root.pinned-player;accent:root.accent;reduced-motion:root.reduced-motion;label:"Мини-плеер поверх других окон";toggled(value)=>{root.pinned-player=value;}}
+                        Rectangle {x:24px;y:132px;width:parent.width - 48px;height:1px;background:#d7a2b125;}
+                        Action {x:24px;y:158px;width:parent.width - 48px;height:42px;border-radius:21px;text:"Открыть мини-плеер";icon:@image-url("icons/mini.svg");accent:root.accent;enabled:root.audio-ready && !root.audio-busy;clicked=>{root.change-player(3);}}
+                    }
+                    Rectangle {x:0px;y:parent.columns ? 248px : 496px;width:parent.panel-width;height:230px;border-radius:18px;border-width:1px;border-color:#b980923b;background:@linear-gradient(115deg,#2c101caa,#10090fd9);
+                        Text {x:24px;y:22px;width:parent.width - 48px;text:"Оформление";font-size:23px;font-weight:600;color:#f8e9ef;}
+                        Text {x:24px;y:78px;width:parent.width - 112px;height:40px;text:"Уменьшить движение интерфейса";font-size:16px;color:#eddae3;wrap:word-wrap;vertical-alignment:center;}
+                        RubyToggle {x:parent.width - 76px;y:84px;checked:root.reduced-motion;accent:root.accent;reduced-motion:root.reduced-motion;label:"Уменьшенные анимации";toggled(value)=>{root.reduced-motion=value;root.motion-changed(value);}}
+                        Rectangle {x:24px;y:132px;width:parent.width - 48px;height:1px;background:#d7a2b125;}
+                        Action {x:24px;y:158px;width:parent.width - 48px;height:42px;border-radius:21px;text:"Настроить оформление";accent:root.accent;clicked=>{root.settings-section=3;}}
+                    }
+                    Rectangle {x:parent.columns ? parent.panel-width + 18px : 0px;y:parent.columns ? 248px : 744px;width:parent.panel-width;height:150px;border-radius:18px;border-width:1px;border-color:#b980923b;background:@linear-gradient(115deg,#2c101caa,#10090fd9);
+                        Text {x:24px;y:22px;width:parent.width - 48px;text:"Аккаунт";font-size:23px;font-weight:600;color:#f8e9ef;}
+                        Action {x:24px;y:80px;width:parent.width - 48px;height:42px;border-radius:21px;text:"Параметры Яндекс Музыки  →";text-size:15px;accent:root.accent;clicked=>{root.settings-section=4;}}
+                    }
                 }
-                if(root.settings-section==0):HorizontalLayout {height:40px;spacing:12px;
-                    Action {text:"Настроить звук";icon:@image-url("icons/settings.svg");clicked=>{root.settings-section = 2;}}
-                    Action {text:"Оформление";icon:@image-url("icons/album.svg");clicked=>{root.settings-section = 3;}}
-                    Action {text:"Аккаунт";icon:@image-url("icons/artist.svg");clicked=>{root.settings-section = 4;}}
-                }
-                if(root.settings-section==1):Rectangle {height:92px;border-radius:16px;background:#1f151980;
+                if(root.settings-section==5):Rectangle {height:204px;border-radius:18px;background:@linear-gradient(115deg,#2c101caa,#10090fd9);border-width:1px;border-color:#b980923b;
+                    Image {x:24px;y:24px;width:64px;height:64px;source:@image-url("app-icon.png");}
+                    Text {x:108px;y:28px;width:parent.width - 132px;text:"Noir Flow";font-size:28px;font-weight:600;color:#f8e9ef;}
+                    Text {x:108px;y:70px;width:parent.width - 132px;text:"Версия " + root.app-version;font-size:16px;color:#d4a9ba;}
+                    Text {x:24px;y:118px;width:parent.width - 48px;text:"Ваша музыка, персональная волна и очередь в одном приложении.\nRust / Slint · Manrope · Яндекс Музыка · LRCLIB";font-size:15px;color:#d4a9ba;wrap:word-wrap;}
+                }                if(root.settings-section==1):Rectangle {height:92px;border-radius:16px;background:#1f151980;
                     Text {x:20px;y:18px;text:"Персонализация Моей волны";font-size:17px;color:#F5F2F3;}
                     Action {x:20px;y:46px;width:300px;text:root.feedback-opt-in ? "Учитывать прослушивания и пропуски" : "Без отправки прослушиваний";selected:root.feedback-opt-in;checkable:true;clicked=>{root.feedback-opt-in = !root.feedback-opt-in;}}
                 }
                 if (root.sleep-supported && root.settings-section==1): Rectangle {
-                    height: 138px; border-radius: 10px; background: root.sidebar-color.with-alpha(0.65);
+                    height: 138px; border-radius:18px; background:@linear-gradient(115deg,#2c101caa,#10090fd9);
                     border-width: 1px; border-color: root.accent.with-alpha(0.24);
-                    Text { x: 20px; y: 13px; text: "Таймер сна"; font-size: 17px; color: #edddd0; }
+                    Text { x: 20px; y: 13px; text: "Таймер сна"; font-size:21px; color: #edddd0; }
                     Text { x: 156px; y: 17px; text: root.sleep-status == "" ? "Выключен" : root.sleep-status; font-size: 13px; color: #e6aaa1; }
                     HorizontalLayout { x: 18px; y: 45px; height: 35px; spacing: 6px; alignment: start;
                         for minutes in [5,15,30,45,60]: Action { width: 72px; text: minutes + " мин"; enabled: root.audio-available && !root.audio-busy; clicked => { root.sleep-timer(minutes); } }
@@ -946,29 +1008,32 @@ export component AppWindow inherits Window {
                     }
                 }
                 if (root.account-enabled && root.settings-section==4): Rectangle {
-                    height: 102px; border-radius: 8px; background: root.sidebar-color.with-alpha(0.65);
+                    height: 102px; border-radius:18px; background:@linear-gradient(115deg,#2c101caa,#10090fd9);
                     border-width: 1px; border-color: root.accent.with-alpha(0.24);
-                    Text { x: 20px; y: 16px; text: root.signed-in ? "Яндекс Музыка   ·   Вход сохранён" : "Яндекс Музыка"; font-size: 17px; color: #edddd0; }
+                    Text { x: 20px; y: 16px; text: "Яндекс Музыка"; font-size:21px; color: #edddd0; }
                     Action { x: 20px; y: 48px; width: 194px; selected: true; accent: root.accent; text: root.signed-in ? "Сменить аккаунт" : "Войти в Яндекс"; clicked => { root.account-dialog = 1; } }
                     if (root.signed-in): Action { x: 226px; y: 48px; width: 104px; accent: root.accent; text: "Выйти"; clicked => { root.account-dialog = 2; } }
-                    if (root.account-error != ""): Text { x: 340px; width: parent.width - 354px; y: 45px; text: root.account-error; color: #f3b3aa; font-size: 11px; wrap: word-wrap; }
+
                 }
-                if(root.settings-section==3):Rectangle {
-                    height: 102px; border-radius: 8px; background: root.sidebar-color.with-alpha(0.55); border-width: 1px; border-color: root.accent.with-alpha(0.18);
-                    Text { x:20px; y:17px; text:"Интерфейс"; color:#edddd0; font-size:17px; }
-                    Action { x:20px; y:48px; width:260px; text:root.reduced-motion ? "Уменьшенные анимации" : "Обычные анимации"; label:"Уменьшить движение интерфейса"; checkable:true; selected:root.reduced-motion; accent:root.accent; clicked => { root.reduced-motion = !root.reduced-motion; root.motion-changed(root.reduced-motion); } }
-                }
-                if(root.settings-section==2):Rectangle {
-                    height: 224px; border-radius: 8px; background: root.sidebar-color.with-alpha(0.55); border-width: 1px; border-color: root.accent.with-alpha(0.18);
-                    Text { x: 20px; y: 17px; text: "Вывод звука"; color: #edddd0; font-size: 17px; }
-                    ComboBox { x: 20px; y: 52px; width: parent.width - 170px; model: root.output-names; current-index: root.output-index; enabled: !InputMode.modal && root.audio-available && !root.audio-busy; selected(value) => { root.select-output(self.current-index); } }
+                if(root.settings-section==3):Rectangle {height:244px;border-radius:18px;border-width:1px;border-color:#b980923b;background:@linear-gradient(115deg,#2c101caa,#10090fd9);
+                    Text {x:24px;y:22px;text:"Оформление";font-size:23px;font-weight:600;color:#f8e9ef;}
+                    Rectangle {x:24px;y:70px;width:62px;height:62px;border-radius:18px;background:@linear-gradient(135deg,#d00f41,#3a0c20);border-width:1px;border-color:#f2709477;}
+                    Text {x:108px;y:80px;text:"Ruby";font-size:21px;font-weight:600;color:#f8e9ef;}
+                    Text {x:108px;y:110px;width:parent.width - 140px;text:"Рубиновая палитра Noir Flow";font-size:14px;color:#cfa9b9;overflow:elide;}
+                    Rectangle {x:24px;y:154px;width:parent.width - 48px;height:1px;background:#d7a2b125;}
+                    Text {x:24px;y:178px;width:parent.width - 112px;text:"Уменьшить движение интерфейса";font-size:16px;color:#eddae3;wrap:word-wrap;}
+                    RubyToggle {x:parent.width - 76px;y:176px;checked:root.reduced-motion;accent:root.accent;reduced-motion:root.reduced-motion;label:"Уменьшенные анимации";toggled(value)=>{root.reduced-motion=value;root.motion-changed(value);}}
+                }                if(root.settings-section==2):Rectangle {
+                    height: 224px; border-radius:18px; background:@linear-gradient(115deg,#2c101caa,#10090fd9); border-width: 1px; border-color: root.accent.with-alpha(0.18);
+                    Text { x: 20px; y: 17px; text: "Вывод звука"; color: #edddd0; font-size:21px; }
+                    RubySelect { x: 20px; y: 52px; width: parent.width - 170px; model: root.output-names; current-index: root.output-index; enabled: !InputMode.modal && root.audio-available && !root.audio-busy; selected(value) => { root.select-output(self.current-index); } }
                     Action { x: parent.width - 140px; y: 52px; width: 120px; text: "Обновить"; accent: root.accent; enabled: !InputMode.modal && root.audio-available && !root.audio-busy; clicked => { root.refresh-outputs(); } }
-                    Text { x: 20px; y: 96px; width: parent.width - 40px; text: "Выбор применяется при следующем открытии трека. Текущий вывод показан ниже."; color: #b59c8e; font-size: 11px; wrap: word-wrap; }
-                    Text { x: 20px; y: 138px; width: parent.width - 40px; text: root.signal-text; color: #b59c8e; font-size: 11px; wrap: word-wrap; }
+                    Text { x: 20px; y: 96px; width: parent.width - 40px; text: "Выбор применяется при следующем открытии трека. Текущий вывод показан ниже."; color: #b59c8e; font-size:13px; wrap: word-wrap; }
+                    Text { x: 20px; y: 138px; width: parent.width - 40px; text: root.signal-text; color: #b59c8e; font-size:13px; wrap: word-wrap; }
                 }
                 if(root.settings-section==2):Rectangle {
-                    height: 390px; border-radius: 8px; background: root.sidebar-color.with-alpha(0.75); border-width: 1px; border-color: root.accent.with-alpha(0.25);
-                    Text { x: 20px; y: 17px; text: "Эквалайзер · 10 полос"; color: #edddd0; font-size: 17px; }
+                    height: 390px; border-radius:18px; background:@linear-gradient(115deg,#2c101caa,#10090fd9); border-width: 1px; border-color: root.accent.with-alpha(0.25);
+                    Text { x: 20px; y: 17px; text: "Эквалайзер · 10 полос"; color: #edddd0; font-size:21px; }
                     Action { x: parent.width - 156px; y: 12px; width: 136px; text: root.eq-enabled ? "EQ включён" : "EQ выключен"; selected: root.eq-enabled; checkable: true; accent: root.accent; enabled: root.audio-available && !root.eq-busy; clicked => { root.eq-toggle(); } }
                     HorizontalLayout {
                         x: 14px; y: 62px; width: parent.width - 28px; height: 216px; spacing: 2px;
@@ -978,15 +1043,13 @@ export component AppWindow inherits Window {
                             Text { y: 188px; width: parent.width; text: label; color: #c9aaa0; font-size: 10px; horizontal-alignment: center; }
                         }
                     }
-                    ComboBox { x: 20px; y: 282px; width: 160px; model: root.eq-presets; enabled: !InputMode.modal && !root.eq-busy; accessible-label: "Пресет эквалайзера"; selected(value) => { root.eq-preset(self.current-index); } }
+                    RubySelect { x: 20px; y: 282px; width: 160px; model: root.eq-presets; enabled: !InputMode.modal && !root.eq-busy; accessible-label: "Пресет эквалайзера"; selected(value) => { root.eq-preset(self.current-index); } }
                     Rectangle { x: 190px; y: 282px; width: parent.width - 326px; height: 36px; border-radius: 5px; background: root.base; border-width: 1px; border-color: preset-name.has-focus ? root.accent : #ffffff20;
                         preset-name := TextInput { x: 8px; width: parent.width - 16px; height: parent.height; vertical-alignment: center; single-line: true; enabled: !InputMode.modal; text <=> root.eq-preset-name; color: #edddd0; accessible-label: "Имя пользовательского пресета"; }
                     }
                     Action { x: parent.width - 126px; y: 282px; width: 106px; text: "Сохранить"; accent: root.accent; enabled: !root.eq-busy; clicked => { root.eq-save(root.eq-preset-name); } }
                 }
-                Text { text: "Noir Flow"; color: #edddd0; font-size: 17px; font-weight: 500; }
-                Text { text: "Нативный интерфейс для твоей музыкальной библиотеки.\nКоллекция, поиск и плейлисты уже доступны."; color: #b59c8e; wrap: word-wrap; font-size: 12px; }
-                Text { text: "Музыка продолжает играть после закрытия окна."; color: #b59c8e; wrap: word-wrap; font-size: 12px; }
+                HorizontalLayout {height:38px;spacing:16px;alignment:start;Text {text:"Noir Flow · " + root.app-version;color:#cfa9b9;font-size:14px;vertical-alignment:center;}Action {width:160px;height:36px;text:"О приложении";quiet:true;accent:root.accent;clicked=>{root.settings-section=5;}}}
                 Rectangle { vertical-stretch: 1; }
             }
         }
@@ -1016,7 +1079,7 @@ export component AppWindow inherits Window {
             property <length> control-button: 28px + self.density * 8px;
             property <length> transport-width: self.nav-size * 2 + self.play-size + (self.tiny ? 4px : 16px);
             property <length> left-group-width: self.control-button * 2 + (self.tiny ? 4px : 8px);
-            property <length> right-group-width: self.left-group-width;
+            property <length> right-group-width: self.control-button * 3 + 16px;
             property <length> controls-gap: self.tiny ? 6px : 24px;
             property <length> right-group-x: min(self.width - self.right-group-width, self.width / 2 + self.transport-width / 2 + self.controls-gap);
             property <length> volume-button-x: self.right-group-x + self.control-button + (self.tiny ? 4px : 8px);
@@ -1192,6 +1255,7 @@ export component AppWindow inherits Window {
                     icon-color: root.wave-volume-open ? #ff7d91 : #cdb8bf; selected: root.wave-volume-open; label: "Громкость";
                     enabled: root.audio-available && !root.audio-busy; clicked => { root.wave-volume-open = !root.wave-volume-open; }
                 }
+                Action {width:wave.control-button;height:self.width;border-radius:self.width/2;icon:@image-url("icons/mini.svg");icon-size:20px;label:"Открыть мини-плеер";enabled:root.audio-ready && !root.audio-busy;quiet:true;accent:root.accent;clicked=>{root.change-player(3);}}
             }
 
             if (root.signed-in && root.wave-options-supported): Rectangle {
@@ -1393,7 +1457,6 @@ export component AppWindow inherits Window {
                     root.account-busy ? "Ждём ответ…" : root.account-dialog == 2 ? "Воспроизведение остановится. Сохранённый вход Noir Flow на этом компьютере будет удалён. Плеер перезапустится." :
                     "Подтвердите вход в браузере. После проверки аккаунта плеер перезапустится с новой библиотекой. При отмене прежний вход сохранится."; }
             login-code-field := TextInput { x: 28px; y: 168px; width: parent.width - 56px; height: 40px; read-only: true; text: root.login-code; font-size: 30px; letter-spacing: 3px; color: #fff3e5; }
-            Text { x: 28px; y: 207px; width: parent.width - 56px; text: root.account-error; font-size: 12px; wrap: word-wrap; color: #ffac9f; }
             Action { x: 28px; y: 254px; width: 134px; text: "Отмена"; modal-control: true; enabled: !root.account-busy || root.login-code != ""; accent: root.accent;
                 clicked => { if (root.account-busy) { root.cancel-login(); } else { root.account-dialog = 0; } } }
             if (root.login-code != ""): Action { x: 175px; y: 254px; width: 120px; text: "Копировать код"; modal-control: true; accent: root.accent; clicked => { login-code-field.select-all(); login-code-field.copy(); } }
@@ -1422,7 +1485,7 @@ export component AppWindow inherits Window {
                     Action { modal-control: true; text: "Слушать следующим"; enabled: root.audio-available && !root.audio-busy && !root.mutation-busy; clicked => { root.edit-queue(-1,1); root.editor-mode = 0; } }
                     Action { modal-control: true; text: "В конец очереди"; enabled: root.audio-available && !root.audio-busy && !root.mutation-busy; clicked => { root.edit-queue(-1,2); root.editor-mode = 0; } }
                 }
-                playlist-selector := ComboBox { visible: root.editor-mode == 1 || root.editor-mode == 5; model: root.playlist-choices; current-index <=> root.playlist-choice; enabled: !root.mutation-busy && !root.mutation-blocked; accessible-label: "Плейлист для добавления треков"; }
+                playlist-selector := RubySelect { modal-control:true; visible: root.editor-mode == 1 || root.editor-mode == 5; model: root.playlist-choices; current-index <=> root.playlist-choice; enabled: !root.mutation-busy && !root.mutation-blocked; accessible-label: "Плейлист для добавления треков"; }
                 Rectangle { visible: root.editor-mode == 2 || root.editor-mode == 3; height: root.editor-mode == 2 || root.editor-mode == 3 ? 44px : 0px; background: root.base; border-radius: 6px; border-width: 1px; border-color: title-input.has-focus ? root.accent : #ffffff20;
                     title-input := TextInput { x: 12px; width: parent.width - 24px; height: parent.height; vertical-alignment: center; single-line: true; text <=> root.playlist-title; color: #F5F2F3; accessible-label: "Название плейлиста от 1 до 100 символов"; enabled: !root.mutation-busy && !root.mutation-blocked; }
                 }
@@ -1442,7 +1505,6 @@ export component AppWindow inherits Window {
             }
         }
     }
-    if (root.player-mode == 0 && root.audio-ready): Action { x: parent.width - 160px; y: 72px; width: 136px; height: 34px; text: "Мини-плеер"; icon: @image-url("icons/mini.svg"); accent: #C5153A; background: #451023b0; border-color: #e85a7855; clicked => { root.change-player(3); } }
     if (root.error-text != ""): Rectangle {x:max(8px,parent.width - self.width - 20px);y:44px;width:min(460px,parent.width - 24px);height:min(200px,parent.height - 52px);border-radius:16px;border-width:1px;border-color:#ff5a7a;background:#310c19fa;drop-shadow-blur:24px;drop-shadow-color:#000000aa;
         Text {x:18px;y:14px;width:parent.width - 70px;text:"Не удалось выполнить действие";font-size:16px;font-weight:600;color:#fff0f5;}
         Action {x:parent.width - 42px;y:8px;width:32px;height:32px;icon:@image-url("icons/close.svg");icon-color:#fff0f5;label:"Закрыть сообщение об ошибке";modal-control:true;clicked=>{root.error-text = "";} }

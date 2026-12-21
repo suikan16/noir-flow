@@ -24,6 +24,8 @@ pub struct Track {
     pub available: bool,
     #[serde(default)]
     pub liked: bool,
+    #[serde(default)]
+    pub added_at: Option<String>,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Playlist {

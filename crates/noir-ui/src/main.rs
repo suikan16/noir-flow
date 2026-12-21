@@ -22,6 +22,7 @@ mod library;
 mod lyrics;
 mod player_mode;
 mod state;
+mod track_meter;
 mod wave;
 use state::{PageBuffer, Pending, Work, format_duration, response_is_current, should_start_core};
 
@@ -527,6 +528,7 @@ fn apply_result(
                         liked: track.liked,
                         unavailable: !track.available,
                         selected: false,
+                        added: track.added_at.clone().unwrap_or_default().into(),
                     })
                     .collect::<Vec<_>>();
                 if ui.get_queue_key().is_empty() {
@@ -642,6 +644,7 @@ fn apply_result(
                     unavailable: !track.available,
                     liked: track.liked,
                     selected: false,
+                    added: track.added_at.clone().unwrap_or_default().into(),
                 })
                 .collect::<Vec<_>>();
             let rows = if matches!(state.view, View::Playlists) {
@@ -786,8 +789,11 @@ fn apply_result(
         && state.next().is_some()
         && !state.failed()
         && ui.get_connected();
-    let artwork = state.autoload_tracks()
-        && state.pages.next.is_none()
+    let artwork = ((state.autoload_tracks() && state.pages.next.is_none())
+        || matches!(
+            state.view,
+            View::Saved(_) | View::Artist(..) | View::Album(..) | View::Playlists
+        ))
         && !state.failed()
         && ui.get_connected();
     drop(state);
@@ -932,10 +938,12 @@ fn main() -> Result<(), slint::PlatformError> {
         noir_ipc::use_demo_pipe();
     }
     let ui = AppWindow::new()?;
+    ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     player_mode::attach(&ui);
     lyrics::attach(&ui);
     account::attach(&ui);
     audio::attach(&ui);
+    track_meter::attach(&ui);
     equalizer::attach(&ui);
     artwork::attach(&ui);
     ui.set_tracks(Rc::new(VecModel::<TrackData>::default()).into());

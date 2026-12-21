@@ -59,6 +59,8 @@ pub struct YandexProvider {
     artwork_http: Option<reqwest::Client>,
     artwork_refs: catalog::ArtworkRefs,
     collection_ids: Option<Vec<String>>,
+    collection_dates: HashMap<String, String>,
+    playlist_dates: HashMap<String, String>,
     playlist_ids: Option<(MediaId, Playlist, Vec<String>)>,
     mutation_uncertain: bool,
     wave_options: Option<noir_domain::WaveOptions>,
@@ -173,6 +175,7 @@ impl YandexProvider {
                     .unwrap_or_default(),
                 available: track.get("available").and_then(Value::as_bool) == Some(true),
                 liked: item.get("liked").and_then(Value::as_bool) == Some(true),
+                added_at: None,
             });
         }
         Ok(tracks)
@@ -232,9 +235,39 @@ impl YandexProvider {
             .validate()?;
         }
         self.ready()?;
+        if category == SearchCategory::Playlists {
+            let page = self.playlist(id, 0).await?;
+            let Some(first) = page.items.first() else {
+                return Ok(None);
+            };
+            let key = (SearchCategory::Tracks, first.id.value.clone());
+            let Some(Some(images)) = self.artwork_refs.get(&key) else {
+                return Ok(None);
+            };
+            if self.artwork_http.is_none() {
+                self.artwork_http = Some(crate::artwork::client()?);
+            }
+            let images: Vec<_> = images
+                .iter()
+                .map(|url| url.replace("/200x200", "/400x400"))
+                .collect();
+            return crate::artwork::download_images(self.artwork_http.as_ref().unwrap(), &images)
+                .await;
+        }
         let key = (category, id.value.clone());
         if category == SearchCategory::Tracks && !self.artwork_refs.contains_key(&key) {
             self.hydrate(vec![id.value.clone()], None).await?;
+        }
+        if category == SearchCategory::Albums && !self.artwork_refs.contains_key(&key) {
+            let response = self.client.albums(&[id.value.as_str()]).await;
+            let mut albums = self.checked(response, Method::Album)?;
+            if albums.len() != 1 {
+                return self.validated(Err(INVALID));
+            }
+            let mapped = catalog::map_album_artwork(albums.remove(0), &mut self.artwork_refs);
+            if self.validated(mapped)?.id != *id {
+                return self.validated(Err(INVALID));
+            }
         }
         let Some(Some(reference)) = self.artwork_refs.get(&key) else {
             return Ok(None);
@@ -242,7 +275,7 @@ impl YandexProvider {
         if self.artwork_http.is_none() {
             self.artwork_http = Some(crate::artwork::client()?);
         }
-        crate::artwork::download(self.artwork_http.as_ref().unwrap(), reference).await
+        crate::artwork::download_images(self.artwork_http.as_ref().unwrap(), reference).await
     }
 
     pub(crate) async fn resolve_audio(
@@ -327,6 +360,8 @@ impl YandexProvider {
             artwork_http: None,
             artwork_refs: catalog::ArtworkRefs::new(),
             collection_ids: None,
+            collection_dates: HashMap::new(),
+            playlist_dates: HashMap::new(),
             playlist_ids: None,
             mutation_uncertain: false,
             wave_options: None,
@@ -346,7 +381,12 @@ impl YandexProvider {
             .get_raw(&format!("/users/{}/{kind}/tracks", self.uid), Params::new())
             .await;
         let raw = self.checked(response, method)?;
-        self.validated(rating_references(&raw))
+        let ids = self.validated(rating_references(&raw))?;
+        if kind == "likes" {
+            self.collection_dates =
+                reference_dates(raw.get("library").unwrap_or(&raw).get("tracks"));
+        }
+        Ok(ids)
     }
 
     fn ready(&self) -> Result<(), ProviderError> {
@@ -535,7 +575,11 @@ impl MusicProvider for YandexProvider {
         }
         let ids = self.collection_ids.as_deref().unwrap_or_default();
         let (range, next) = page_range(ids.len(), offset);
-        self.hydrate(ids[range].to_vec(), next).await
+        let mut page = self.hydrate(ids[range].to_vec(), next).await?;
+        for track in &mut page.items {
+            track.added_at = self.collection_dates.get(&track.id.value).cloned();
+        }
+        Ok(page)
     }
 
     async fn search(&mut self, query: &str, page: u32) -> Result<Page<Track>, ProviderError> {
@@ -661,6 +705,7 @@ impl MusicProvider for YandexProvider {
             {
                 return self.validated(Err(INVALID));
             }
+            self.playlist_dates = reference_dates(raw.get("tracks"));
             let playlist: yamuse::models::Playlist =
                 self.validated(serde_json::from_value(raw).map_err(|_| INVALID))?;
             let parsed =
@@ -681,7 +726,11 @@ impl MusicProvider for YandexProvider {
             .map(|(_, _, ids)| ids.as_slice())
             .unwrap_or_default();
         let (range, next) = page_range(ids.len(), offset);
-        self.hydrate(ids[range].to_vec(), next).await
+        let mut page = self.hydrate(ids[range].to_vec(), next).await?;
+        for track in &mut page.items {
+            track.added_at = self.playlist_dates.get(&track.id.value).cloned();
+        }
+        Ok(page)
     }
 }
 
@@ -738,11 +787,33 @@ fn map_track(track: yamuse::models::Track) -> Result<Track, ProviderError> {
             .unwrap_or_default(),
         available: track.available == Some(true) && track.error.is_none(),
         liked: false,
+        added_at: None,
     })
 }
 
 // Ratings need only track IDs. Optional albumId, timestamps and embedded
 // metadata can differ from the full playlist schema across accounts.
+fn reference_dates(raw: Option<&serde_json::Value>) -> HashMap<String, String> {
+    raw.and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .take(MAX_REFERENCES)
+        .filter_map(|entry| {
+            let id = rating_reference_id(entry)?;
+            let timestamp = entry.get("timestamp")?.as_str()?;
+            if timestamp.len() > 64 {
+                return None;
+            }
+            let date = chrono::DateTime::parse_from_rfc3339(timestamp).ok()?;
+            Some((
+                id,
+                date.with_timezone(&chrono::Local)
+                    .format("%d.%m.%Y, %H:%M")
+                    .to_string(),
+            ))
+        })
+        .collect()
+}
 fn rating_references(raw: &serde_json::Value) -> Result<Vec<String>, ProviderError> {
     let tracks = raw
         .get("library")
@@ -827,6 +898,22 @@ mod tests {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
     #[tokio::test]
+    async fn playlist_poster_uses_first_track_even_when_playlist_has_custom_cover() {
+        let server = MockServer::start().await;
+        let mut p = provider(&server);
+        response(&server,&format!("/users/{}/playlists/2",p.uid),"GET",json!({"uid":p.uid,"kind":2,"trackCount":2,"cover":{"uri":"avatars.yandex.net/get-music-user-playlist/1/custom/%%"},"tracks":[{"id":8},{"id":9}]})).await;
+        response(&server,"/tracks","POST",json!([{"id":8,"title":"First"},{"id":9,"title":"Second","coverUri":"avatars.yandex.net/get-music-content/1/second/%%"}])).await;
+        let id = media_id(format!("{}:2", p.uid));
+        assert!(
+            p.artwork(&id, SearchCategory::Playlists)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(p.playlist_ids.as_ref().unwrap().2[0], "8");
+        assert_eq!(server.received_requests().await.unwrap().len(), 2);
+    }
+    #[tokio::test]
     async fn malformed_track_batch_splits_and_preserves_good_tracks_without_halting() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
@@ -865,13 +952,7 @@ mod tests {
     #[tokio::test]
     async fn session_feedback_uses_session_route_and_actual_played_seconds_without_retry() {
         let server = MockServer::start().await;
-        response(
-            &server,
-            "/rotor/session/test-1/feedback",
-            "POST",
-            json!("ok"),
-        )
-        .await;
+        response(&server, "/rotor/session/test-1/feedback", "POST", json!({})).await;
         let p = provider(&server);
         WaveEvent::End {
             id: 8,
@@ -896,6 +977,40 @@ mod tests {
                 .is_err()
         );
         assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn session_feedback_accepts_object_ack_but_rejects_failures_without_retry() {
+        for (ack, valid) in [
+            (json!({}), true),
+            (json!("ok"), true),
+            (json!({"status":"ok"}), true),
+            (json!(false), false),
+            (json!(null), false),
+            (json!({"status":"error"}), false),
+            (json!({"error":"private"}), false),
+        ] {
+            let server = MockServer::start().await;
+            response(&server, "/rotor/session/test-1/feedback", "POST", ack).await;
+            let p = provider(&server);
+            assert_eq!(
+                WaveEvent::Radio
+                    .post_session(&p.client, "test-1")
+                    .await
+                    .is_ok(),
+                valid
+            );
+            assert_eq!(server.received_requests().await.unwrap().len(), 1);
+        }
+    }
+
+    #[test]
+    fn dates_are_attached_to_reference_ids_and_invalid_timestamps_are_omitted() {
+        let rows = json!([{"id":1,"timestamp":"2026-12-17T10:20:00Z"},{"id":2,"timestamp":"invalid"},{"id":3}]);
+        let dates = reference_dates(Some(&rows));
+        assert_eq!(dates.len(), 1);
+        assert!(dates["1"].contains("17.12.2026"));
+        assert!(reference_dates(None).is_empty());
     }
 
     fn track(id: i64) -> serde_json::Value {
@@ -1218,6 +1333,40 @@ mod tests {
         assert!(page.items[0].liked);
         assert!(!page.items[1].liked);
         assert_eq!(page.next_offset, None);
+    }
+
+    #[tokio::test]
+    async fn evicted_album_artwork_reference_is_hydrated_once() {
+        let server = MockServer::start().await;
+        response(
+            &server,
+            "/albums",
+            "POST",
+            json!([{"id":4,"title":"Album"}]),
+        )
+        .await;
+        let mut provider = provider(&server);
+        let id = media_id("4".into());
+        assert!(
+            provider
+                .artwork(&id, SearchCategory::Albums)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            provider
+                .artwork_refs
+                .contains_key(&(SearchCategory::Albums, "4".into()))
+        );
+        assert!(
+            provider
+                .artwork(&id, SearchCategory::Albums)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
     }
 
     #[tokio::test]
@@ -2012,7 +2161,8 @@ mod tests {
                 .get(&(SearchCategory::Tracks, "7".into()))
                 .and_then(Option::as_ref)
                 .unwrap()
-                .ends_with("/200x200")
+                .iter()
+                .all(|url| url.ends_with("/200x200"))
         );
         assert!(
             !serde_json::to_string(&page.items)

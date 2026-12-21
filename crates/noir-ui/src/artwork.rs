@@ -136,7 +136,7 @@ pub(crate) fn attach(ui: &AppWindow) {
     });
     let image = controller.clone();
     ui.on_catalog_artwork_needed(move |kind, provider, id| {
-        if !(1..=3).contains(&kind) {
+        if !(1..=4).contains(&kind) {
             return Image::default();
         }
         image.image(Key {
@@ -196,6 +196,24 @@ pub(crate) fn attach(ui: &AppWindow) {
             };
             if state.category.insert(id.clone()) {
                 state.bulk.push_back(id);
+            }
+        }
+        if ui.get_catalog_artwork_supported() {
+            for item in ui
+                .get_catalog_items()
+                .iter()
+                .filter(|item| matches!(item.kind, 2..=4) && item.provider.as_str() == "yandex")
+            {
+                let id = Key {
+                    category: crate::catalog::category_from_index(item.kind),
+                    id: MediaId {
+                        provider: item.provider.into(),
+                        value: item.id.into(),
+                    },
+                };
+                if state.category.insert(id.clone()) {
+                    state.bulk.push_back(id);
+                }
             }
         }
         let current = Key {

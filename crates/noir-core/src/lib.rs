@@ -64,7 +64,7 @@ impl State {
                 let cache = self.artwork_cache.clone();
                 self.snapshot.artwork = Some(
                     tokio::task::spawn_blocking(move || {
-                        let png = artwork::decode(bytes)?;
+                        let png = artwork::decode(bytes, category)?;
                         cache.lock().unwrap().store(&id, category, &png)
                     })
                     .await
@@ -529,6 +529,7 @@ fn demo_page(request: &Request) -> Page<Track> {
         duration_ms: 184000,
         available: false,
         liked: false,
+        added_at: None,
     }];
     let items = match request {
         Request::Collection { offset: 0 } => rows,

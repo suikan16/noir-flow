@@ -177,6 +177,7 @@ fn saved_rows(rows: &[CatalogData], query: &str, sort: i32) -> Vec<CatalogData> 
     if sort == 1 {
         rows.sort_by_cached_key(|row| row.title.to_lowercase());
     }
+    rows.sort_by_key(|row| !row.pinned);
     rows
 }
 fn collection_tracks(tracks: &[crate::TrackData], query: &str, sort: i32) -> Vec<crate::TrackData> {
@@ -224,6 +225,36 @@ pub fn set_tracks(ui: &AppWindow, tracks: &[crate::TrackData]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pinned_saved_entities_precede_unpinned_in_both_sort_orders() {
+        let rows = vec![
+            CatalogData {
+                id: "1".into(),
+                title: "Alpha".into(),
+                ..Default::default()
+            },
+            CatalogData {
+                id: "2".into(),
+                title: "Zulu".into(),
+                pinned: true,
+                ..Default::default()
+            },
+            CatalogData {
+                id: "3".into(),
+                title: "Beta".into(),
+                pinned: true,
+                ..Default::default()
+            },
+        ];
+        let ids = |sort| {
+            saved_rows(&rows, "", sort)
+                .into_iter()
+                .map(|r| r.id.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(0), ["2", "3", "1"]);
+        assert_eq!(ids(1), ["3", "2", "1"]);
+    }
     #[test]
     fn saved_filter_uses_loaded_metadata_and_stable_sort_without_changing_ids() {
         let rows = vec![

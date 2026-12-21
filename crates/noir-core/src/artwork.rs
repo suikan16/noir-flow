@@ -3,6 +3,7 @@ use noir_domain::{Artwork, MediaId, ProviderError, SearchCategory};
 use std::{collections::HashSet, path::PathBuf};
 
 fn known_key(key: &str) -> bool {
+    let key = key.strip_prefix("h384-first-").unwrap_or(key);
     let number = |value: &str| {
         !value.is_empty()
             && value.len() <= 20
@@ -20,9 +21,9 @@ fn known_key(key: &str) -> bool {
     }
 }
 
-pub(crate) fn decode(bytes: Vec<u8>) -> Result<Vec<u8>, ProviderError> {
+pub(crate) fn decode(bytes: Vec<u8>, category: SearchCategory) -> Result<Vec<u8>, ProviderError> {
     const FAILED: ProviderError = ProviderError("Обложка не поддерживается.");
-    if bytes.is_empty() || bytes.len() > 256 * 1024 {
+    if bytes.is_empty() || bytes.len() > 1024 * 1024 {
         return Err(FAILED);
     }
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
@@ -39,10 +40,15 @@ pub(crate) fn decode(bytes: Vec<u8>) -> Result<Vec<u8>, ProviderError> {
     limits.max_image_height = Some(512);
     limits.max_alloc = Some(4 * 1024 * 1024);
     reader.limits(limits);
+    let size = if category == SearchCategory::Playlists {
+        384
+    } else {
+        128
+    };
     let image = reader
         .decode()
         .map_err(|_| FAILED)?
-        .resize_to_fill(128, 128, image::imageops::FilterType::Triangle)
+        .resize_to_fill(size, size, image::imageops::FilterType::Lanczos3)
         .into_rgba8();
     let mut encoded = Vec::new();
     image::codecs::png::PngEncoder::new_with_quality(
@@ -50,7 +56,7 @@ pub(crate) fn decode(bytes: Vec<u8>) -> Result<Vec<u8>, ProviderError> {
         image::codecs::png::CompressionType::Fast,
         image::codecs::png::FilterType::Adaptive,
     )
-    .write_image(image.as_raw(), 128, 128, image::ExtendedColorType::Rgba8)
+    .write_image(image.as_raw(), size, size, image::ExtendedColorType::Rgba8)
     .map_err(|_| FAILED)?;
     Ok(encoded)
 }
@@ -103,6 +109,11 @@ impl Cache {
             SearchCategory::Playlists => format!("playlist-{}", id.value.replace(':', "-")),
             _ => return Err(ProviderError("Недопустимый тип обложки.")),
         };
+        let key = if category == SearchCategory::Playlists {
+            format!("h384-first-{key}")
+        } else {
+            key
+        };
         Ok(root.join(format!("{key}.png")))
     }
     pub(crate) fn get(
@@ -114,7 +125,7 @@ impl Cache {
         self.active
             .insert(path.file_stem().unwrap().to_string_lossy().into_owned());
         match std::fs::symlink_metadata(&path) {
-            Ok(metadata) if metadata.file_type().is_file() && metadata.len() <= 256 * 1024 => {
+            Ok(metadata) if metadata.file_type().is_file() && metadata.len() <= 1024 * 1024 => {
                 Ok(Some(Artwork {
                     path: path.to_string_lossy().into_owned(),
                 }))
@@ -131,7 +142,7 @@ impl Cache {
         png: &[u8],
     ) -> Result<Artwork, ProviderError> {
         let fail = ProviderError("Не удалось сохранить обложку.");
-        if png.len() > 256 * 1024 {
+        if png.len() > 1024 * 1024 {
             return Err(fail);
         }
         let path = self.path(id, category)?;
@@ -314,14 +325,20 @@ mod tests {
         let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]));
         let mut bytes = std::io::Cursor::new(Vec::new());
         image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
-        let decoded = decode(bytes.into_inner()).unwrap();
+        let decoded = decode(bytes.into_inner(), SearchCategory::Playlists).unwrap();
         let decoded = image::load_from_memory(&decoded).unwrap().into_rgba8();
-        assert_eq!(decoded.dimensions(), (128, 128));
+        assert_eq!(decoded.dimensions(), (384, 384));
         assert_eq!(decoded.get_pixel(0, 0).0, [255, 0, 0, 255]);
-        assert!(decode(vec![0; 256 * 1024 + 1]).is_err());
+        let mut small = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut small, image::ImageFormat::Png).unwrap();
+        let thumb = decode(small.into_inner(), SearchCategory::Tracks).unwrap();
+        assert_eq!(image::load_from_memory(&thumb).unwrap().width(), 128);
+        assert!(known_key("h384-first-playlist-1-2"));
+        assert!(!known_key("h384-first-../unsafe"));
+        assert!(decode(vec![0; 1024 * 1024 + 1], SearchCategory::Playlists).is_err());
         let large = image::RgbaImage::new(513, 1);
         let mut bytes = std::io::Cursor::new(Vec::new());
         large.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
-        assert!(decode(bytes.into_inner()).is_err());
+        assert!(decode(bytes.into_inner(), SearchCategory::Playlists).is_err());
     }
 }

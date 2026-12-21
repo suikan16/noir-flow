@@ -1,7 +1,7 @@
 use super::*;
 use noir_domain::{Album, Artist, CatalogPage, SearchCategory};
 pub(super) struct ArtworkRefs {
-    entries: HashMap<(SearchCategory, String), Option<String>>,
+    entries: HashMap<(SearchCategory, String), Option<Vec<String>>>,
     order: std::collections::VecDeque<(SearchCategory, String)>,
 }
 impl ArtworkRefs {
@@ -11,13 +11,13 @@ impl ArtworkRefs {
             order: std::collections::VecDeque::new(),
         }
     }
-    pub(super) fn get(&self, key: &(SearchCategory, String)) -> Option<&Option<String>> {
+    pub(super) fn get(&self, key: &(SearchCategory, String)) -> Option<&Option<Vec<String>>> {
         self.entries.get(key)
     }
     pub(super) fn contains_key(&self, key: &(SearchCategory, String)) -> bool {
         self.entries.contains_key(key)
     }
-    fn insert(&mut self, key: (SearchCategory, String), value: Option<String>) {
+    fn insert(&mut self, key: (SearchCategory, String), value: Option<Vec<String>>) {
         if self.entries.contains_key(&key) {
             if let Some(index) = self.order.iter().position(|stored| stored == &key) {
                 self.order.remove(index);
@@ -40,7 +40,10 @@ pub(super) fn remember_artwork(
 ) {
     let key = (category, id.value.clone());
     // shortcut: bounded private refs; revisit the metadata page after entity refs are evicted.
-    refs.insert(key, cover.filter(|url| url.len() <= 1024));
+    refs.insert(
+        key,
+        cover.filter(|url| url.len() <= 1024).map(|url| vec![url]),
+    );
 }
 pub(super) fn map_track_artwork(
     track: yamuse::models::Track,
@@ -79,12 +82,26 @@ pub(super) fn map_playlist_artwork(
     fallback_uid: Option<i64>,
     refs: &mut ArtworkRefs,
 ) -> Result<Playlist, ProviderError> {
+    let playlist_cover = playlist.cover.as_ref();
     let cover = playlist
         .cover
         .as_ref()
         .and_then(|cover| cover.url("200x200"));
     let playlist = map_playlist(playlist, fallback_uid)?;
-    remember_artwork(refs, SearchCategory::Playlists, &playlist.id, cover);
+    let images = cover.map(|url| vec![url]).or_else(|| {
+        let cover = playlist_cover?;
+        let urls: Vec<_> = cover
+            .items_uri
+            .iter()
+            .take(4)
+            .map(|uri| yamuse::models::normalize_image_url(uri, "200x200"))
+            .collect();
+        (!urls.is_empty()).then_some(urls)
+    });
+    refs.insert(
+        (SearchCategory::Playlists, playlist.id.value.clone()),
+        images.filter(|urls| urls.iter().all(|url| url.len() <= 1024)),
+    );
     Ok(playlist)
 }
 
@@ -749,7 +766,10 @@ mod tests {
         );
         assert_eq!(
             refs.get(&(SearchCategory::Tracks, "1".into()))
-                .and_then(Option::as_deref),
+                .as_ref()
+                .and_then(|v| v.as_ref())
+                .and_then(|v| v.first())
+                .map(String::as_str),
             Some("recent")
         );
         assert!(refs.get(&(SearchCategory::Tracks, "2".into())).is_none());
@@ -776,10 +796,29 @@ mod tests {
             assert!(
                 refs.get(&(category, id.into()))
                     .and_then(Option::as_ref)
-                    .is_some_and(|url| url.ends_with("/200x200"))
+                    .is_some_and(|urls| urls.iter().all(|url| url.ends_with("/200x200")))
             );
         }
         assert!(!serde_json::to_string(&page).unwrap().contains("avatars"));
+    }
+
+    #[test]
+    fn playlist_mosaic_keeps_private_image_references() {
+        let playlist:yamuse::models::Playlist=serde_json::from_value(json!({"uid":1,"kind":2,"cover":{"type":"mosaic","itemsUri":["avatars.yandex.net/get-music-content/1/a/%%","avatars.yandex.net/get-music-content/1/b/%%"]}})).unwrap();
+        let mut refs = ArtworkRefs::new();
+        let mapped = map_playlist_artwork(&playlist, None, &mut refs).unwrap();
+        let urls = refs
+            .get(&(SearchCategory::Playlists, mapped.id.value))
+            .unwrap()
+            .as_ref()
+            .unwrap();
+        assert_eq!(urls.len(), 2);
+        assert!(urls.iter().all(|url| url.ends_with("/200x200")));
+        assert!(
+            !serde_json::to_string(&mapped.title)
+                .unwrap()
+                .contains("avatars")
+        );
     }
     #[test]
     fn artist_ignores_unused_fields_but_validates_displayed_sections() {

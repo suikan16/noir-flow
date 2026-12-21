@@ -115,7 +115,11 @@ impl WaveEvent {
             return Err(UNAVAILABLE);
         }
         let result = read_result(response, 65536).await.ok_or(UNAVAILABLE)?;
-        if result == "ok" || result.get("status").is_some_and(|s| s == "ok") {
+        if result == "ok"
+            || (result.is_object()
+                && result.get("error").is_none()
+                && result.get("status").is_none_or(|s| s == "ok"))
+        {
             Ok(())
         } else {
             Err(UNAVAILABLE)
