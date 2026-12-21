@@ -10,6 +10,74 @@ fn id(provider: slint::SharedString, value: slint::SharedString) -> MediaId {
     }
 }
 
+fn same_track(track: &crate::TrackData, target: &MediaId) -> bool {
+    track.provider.as_str() == target.provider.as_str()
+        && track.id.as_str() == target.value.as_str()
+}
+
+fn apply_track_liked(rows: &slint::VecModel<crate::TrackData>, target: &MediaId, liked: bool) {
+    for index in 0..rows.row_count() {
+        if let Some(mut row) = rows.row_data(index)
+            && same_track(&row, target)
+            && row.liked != liked
+        {
+            row.liked = liked;
+            rows.set_row_data(index, row);
+        }
+    }
+}
+
+fn apply_liked(ui: &AppWindow, target: &MediaId, liked: bool) {
+    let track_models = [
+        ui.get_tracks(),
+        ui.get_home_recommendations(),
+        ui.get_queue_rows(),
+    ];
+    for model in &track_models {
+        if let Some(rows) = model
+            .as_any()
+            .downcast_ref::<slint::VecModel<crate::TrackData>>()
+        {
+            apply_track_liked(rows, target, liked);
+        }
+    }
+    let carousel = ui.get_carousel_items();
+    if let Some(items) = carousel
+        .as_any()
+        .downcast_ref::<slint::VecModel<crate::CarouselItem>>()
+    {
+        for index in 0..items.row_count() {
+            if let Some(mut item) = items.row_data(index)
+                && same_track(&item.track, target)
+                && item.track.liked != liked
+            {
+                item.track.liked = liked;
+                items.set_row_data(index, item);
+            }
+        }
+    }
+    let wave_cards = ui.get_wave_cards();
+    if let Some(cards) = wave_cards
+        .as_any()
+        .downcast_ref::<slint::VecModel<crate::WaveCard>>()
+    {
+        for index in 0..cards.row_count() {
+            if let Some(mut card) = cards.row_data(index)
+                && same_track(&card.track, target)
+                && card.track.liked != liked
+            {
+                card.track.liked = liked;
+                cards.set_row_data(index, card);
+            }
+        }
+    }
+}
+
+fn current_is(ui: &AppWindow, target: &MediaId) -> bool {
+    ui.get_current_provider().as_str() == target.provider.as_str()
+        && ui.get_current_id().as_str() == target.value.as_str()
+}
+
 pub(super) fn mutate(ui: &AppWindow, request: Request) {
     if ui.get_mutation_busy() || ui.get_mutation_blocked() {
         return;
@@ -34,13 +102,43 @@ pub(super) fn mutate(ui: &AppWindow, request: Request) {
             ui.set_mutation_busy(false);
             match result {
                 Ok(snapshot) if snapshot.failed == Some(false) => {
-                    if let Request::SetWaveOptions{..}=request {
+                    if let Request::SetWaveOptions { .. } = &request {
                         crate::wave::saved(&ui);
                         ui.set_wave_notice("".into());
                         return;
                     }
-                    if matches!(request,Request::SetLiked{..}|Request::SetDisliked{..}) && !ui.get_rating_key().is_empty(){
-                        ui.invoke_load_rating();
+                    match &request {
+                        Request::SetLiked { id, liked } => {
+                            // Only the heart changes; the current page and its scroll stay put.
+                            apply_liked(&ui, id, *liked);
+                            if current_is(&ui, id) {
+                                ui.set_now_liked(*liked);
+                                if *liked {
+                                    ui.set_now_disliked(false);
+                                }
+                            }
+                            if !ui.get_rating_key().is_empty() {
+                                ui.invoke_load_rating();
+                            }
+                            ui.set_editor_mode(0);
+                            ui.set_mutation_message("".into());
+                            return;
+                        }
+                        Request::SetDisliked { id, disliked } => {
+                            if current_is(&ui, id) {
+                                ui.set_now_disliked(*disliked);
+                                if *disliked {
+                                    ui.set_now_liked(false);
+                                }
+                            }
+                            if !ui.get_rating_key().is_empty() {
+                                ui.invoke_load_rating();
+                            }
+                            ui.set_editor_mode(0);
+                            ui.set_mutation_message("".into());
+                            return;
+                        }
+                        _ => {}
                     }
                     ui.set_editor_mode(0);
                     ui.set_mutation_message("".into());
@@ -472,3 +570,44 @@ pub(super) fn attach(ui: &AppWindow, controller: Controller) {
     });
 }
 thread_local! { static PLAYLISTS: RefCell<Vec<MediaId>> = const { RefCell::new(Vec::new()) }; }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(provider: &str, id: &str, liked: bool) -> crate::TrackData {
+        crate::TrackData {
+            provider: provider.into(),
+            id: id.into(),
+            title: "Track".into(),
+            artists: "Artist".into(),
+            album: "Album".into(),
+            added: "".into(),
+            duration: "3:00".into(),
+            unavailable: false,
+            liked,
+            selected: false,
+        }
+    }
+
+    #[test]
+    fn liked_updates_only_matching_rows_in_place() {
+        let target = MediaId {
+            provider: "yandex".into(),
+            value: "7".into(),
+        };
+        let rows = VecModel::from(vec![
+            track("yandex", "7", false),
+            track("yandex", "8", true),
+            track("local", "7", false),
+        ]);
+        apply_track_liked(&rows, &target, true);
+        assert!(rows.row_data(0).unwrap().liked);
+        assert!(rows.row_data(1).unwrap().liked);
+        assert!(!rows.row_data(2).unwrap().liked);
+        assert_eq!(rows.row_data(1).unwrap().id.as_str(), "8");
+        apply_track_liked(&rows, &target, false);
+        assert!(!rows.row_data(0).unwrap().liked);
+        assert!(rows.row_data(1).unwrap().liked);
+    }
+}

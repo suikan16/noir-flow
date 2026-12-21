@@ -247,7 +247,7 @@ checksum = "6c7a9e344b352bef7873e51ff425c2f90d5aa2a252db2b84289c93ff30beb3d7"
 
 [[package]]
 name = "api-probe"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "noir-windows",
  "noir-yandex",
@@ -3174,7 +3174,7 @@ dependencies = [
 
 [[package]]
 name = "noir-audio"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "cpal",
  "rtrb",
@@ -3185,7 +3185,7 @@ dependencies = [
 
 [[package]]
 name = "noir-core"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "fastrand",
  "image",
@@ -3206,7 +3206,7 @@ dependencies = [
 
 [[package]]
 name = "noir-domain"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -3214,7 +3214,7 @@ dependencies = [
 
 [[package]]
 name = "noir-ipc"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "interprocess",
  "noir-domain",
@@ -3226,7 +3226,7 @@ dependencies = [
 
 [[package]]
 name = "noir-ui"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "fastrand",
  "noir-core",
@@ -3242,14 +3242,14 @@ dependencies = [
 
 [[package]]
 name = "noir-update-sign"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "ring",
 ]
 
 [[package]]
 name = "noir-windows"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "fastrand",
  "keyring-core",
@@ -3258,7 +3258,7 @@ dependencies = [
 
 [[package]]
 name = "noir-yandex"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "chrono",
  "futures-util",
